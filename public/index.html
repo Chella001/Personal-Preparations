@@ -3091,7 +3091,7 @@
         submitted: false
       };
       saveState(`Started mock: ${cfg.title}`);
-      renderMocksView(el);
+      renderMocksView(document.getElementById('main-view') || el);
     }));
   }
 
@@ -3173,7 +3173,7 @@
         <div class="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
           <div class="text-sm font-semibold text-slate-900 leading-relaxed">${esc(q.q)}</div>
           <div class="space-y-2">
-            ${q.opts.map((opt, oi) => `
+            ${(q.opts || q.options || []).map((opt, oi) => `
               <button type="button" data-mock-opt="${oi}" class="w-full text-left px-4 py-3 rounded-xl border text-xs sm:text-sm transition ${selAns === oi ? 'border-indigo-600 bg-indigo-50 text-indigo-900 font-bold' : 'border-slate-200 hover:bg-slate-50 text-slate-700'}">
                 <span class="font-bold mr-2">${String.fromCharCode(65 + oi)}.</span>${esc(opt)}
               </button>
