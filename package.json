@@ -1,0 +1,9 @@
+{
+  "name": "my-exam-preparation-tracker",
+  "version": "2.0.0",
+  "type": "module",
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@supabase/supabase-js": "^2.49.1"
+  }
+}
