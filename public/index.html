@@ -863,15 +863,15 @@
   let activeTimer = null;
   let studySessionSeconds = 0;
 
-  function getActiveSessionElapsedSeconds(sess) {
+  function getActiveSessionRemainingSeconds(sess) {
     if (!sess) return 0;
-    const base = Number(sess.accumulatedDurationSeconds || 0);
-    if (sess.sessionStatus === 'active' && sess.lastResumedAt) {
-      const delta = Math.max(0, Math.floor((Date.now() - sess.lastResumedAt) / 1000));
-      // Safe recovery: cap single unpaused gap at 4 hours (14400s) to avoid overnight overcount
-      return base + Math.min(delta, 14400);
+    if (sess.sessionStatus === 'paused') {
+      return Math.max(0, Number(sess.remainingOnPauseSeconds ?? sess.plannedDurationSeconds ?? 0));
     }
-    return base;
+    if (sess.sessionStatus === 'active' && sess.endsAt) {
+      return Math.max(0, Math.floor((sess.endsAt - Date.now()) / 1000));
+    }
+    return 0;
   }
 
   function formatDurationMMSS(totalSec) {
@@ -891,17 +891,16 @@
         activeTimer = null;
         return;
       }
-      const elapsed = getActiveSessionElapsedSeconds(cur);
-      studySessionSeconds = elapsed;
-      const formatted = formatDurationMMSS(elapsed);
+      const remaining = getActiveSessionRemainingSeconds(cur);
+      studySessionSeconds = remaining;
+      const formatted = formatDurationMMSS(remaining);
       const disp = document.getElementById('study-timer-display');
       if (disp) disp.textContent = formatted;
       const tutorDisp = document.getElementById('tutor-session-timer');
       if (tutorDisp) tutorDisp.textContent = formatted;
-      if (cur.plannedDurationSeconds && elapsed >= cur.plannedDurationSeconds && !cur.plannedNotified) {
-        cur.plannedNotified = true;
-        saveState();
-        showToast('Your planned study time has ended. You can continue studying, pause, or end the session.', 'info');
+      if (remaining <= 0 && !cur.completedRecorded) {
+        cur.completedRecorded = true;
+        endActiveStudySession();
       }
     }, 1000);
   }
@@ -919,9 +918,8 @@
       saveState();
       return existing;
     }
-    const isWeak = topic.status === 'W' || topic.baselineTag === 'weak';
-    const isStrong = topic.status === 'S' || topic.status === '✓';
-    const plannedMins = isWeak ? 45 : isStrong ? 20 : 30;
+    const isWeekend = [0, 6].includes(new Date().getDay());
+    const plannedMins = Number(isWeekend ? state.config.weekendMinutes : state.config.weekdayMinutes) || 60;
     const now = Date.now();
     const sess = {
       sessionId: `sess_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -930,16 +928,17 @@
       topicName: topic.name,
       subject: topic.subject,
       startedAt: now,
+      endsAt: now + plannedMins * 60 * 1000,
       lastResumedAt: now,
       accumulatedDurationSeconds: 0,
       pausedAt: null,
       endedAt: null,
       sessionStatus: 'active',
       plannedDurationSeconds: plannedMins * 60,
-      plannedNotified: false
+      completedRecorded: false
     };
     state.activeStudySession = sess;
-    studySessionSeconds = 0;
+    studySessionSeconds = plannedMins * 60;
     ensureActiveTimerTick();
     saveState(`Started study session: ${topic.name}`);
     if (currentUser?.authMode === 'firebase' && window.FirebaseTracker?.saveStudySession) {
@@ -3782,9 +3781,16 @@
       document.getElementById('public-shell').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('hidden');
       if (state.activeStudySession && state.activeStudySession.sessionStatus !== 'ended') {
-        studySessionSeconds = getActiveSessionElapsedSeconds(state.activeStudySession);
-        if (state.activeStudySession.sessionStatus === 'active') ensureActiveTimerTick();
-        navigate('tutor');
+        const rem = getActiveSessionRemainingSeconds(state.activeStudySession);
+        studySessionSeconds = rem;
+        if (state.activeStudySession.sessionStatus === 'active' && rem <= 0 && !state.activeStudySession.completedRecorded) {
+          state.activeStudySession.completedRecorded = true;
+          endActiveStudySession();
+          navigate('dashboard');
+        } else {
+          if (state.activeStudySession.sessionStatus === 'active') ensureActiveTimerTick();
+          navigate('tutor');
+        }
       } else {
         navigate('dashboard');
       }
