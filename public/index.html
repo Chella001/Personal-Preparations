@@ -2995,12 +2995,21 @@
   // 16. VIEW 12: MOCK EXAMINATION TRACKER (PART 14)
   // =========================================================================
   function renderMocksView(el) {
+    if (state.activeMockAttempt && !state.activeMockAttempt.submitted) {
+      renderActiveMockExamUI(el);
+      return;
+    }
     el.innerHTML = `
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl border-2 border-indigo-200 p-4 space-y-2">
           <div class="text-xs font-bold text-indigo-700">RRB NTPC UG — CBT 1</div>
-          <p class="text-xs text-slate-600">100 Qs · 100M · 90 min · -1/3 negative marking.</p>
-          <button type="button" data-launch-mock="RRB" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start RRB CBT 1 Mock</button>
+          <p class="text-xs text-slate-600">100 Qs · 100M · 90 min · +1 / -1/3 negative marking.</p>
+          <button type="button" data-launch-mock="RRB" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start RRB UG Mock</button>
+        </div>
+        <div class="bg-white rounded-2xl border-2 border-sky-200 p-4 space-y-2">
+          <div class="text-xs font-bold text-sky-700">RRB NTPC Graduate — CBT 1</div>
+          <p class="text-xs text-slate-600">100 Qs · 100M · 90 min · +1 / -1/3 negative marking.</p>
+          <button type="button" data-launch-mock="RRB_GRAD" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Start RRB Grad Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-emerald-200 p-4 space-y-2">
           <div class="text-xs font-bold text-emerald-700">UPSC IFoS — GS Paper I</div>
@@ -3038,7 +3047,200 @@
       </div>
     `;
 
-    el.querySelectorAll('[data-launch-mock]').forEach(b => b.addEventListener('click', () => launchMock(b.getAttribute('data-launch-mock'))));
+    el.querySelectorAll('[data-launch-mock]').forEach(b => b.addEventListener('click', async () => {
+      const code = b.getAttribute('data-launch-mock');
+      const cfgMap = {
+        RRB: { title: 'RRB NTPC UG — CBT 1', durationMin: 90, pos: 1, neg: 1 / 3, exam: 'RRB' },
+        RRB_GRAD: { title: 'RRB NTPC Graduate — CBT 1 (CEN 06/2026)', durationMin: 90, pos: 1, neg: 1 / 3, exam: 'RRB_GRAD' },
+        IFoS_GS: { title: 'UPSC IFoS — GS Paper I', durationMin: 120, pos: 2, neg: 2 / 3, exam: 'IFoS' },
+        IFoS_CSAT: { title: 'UPSC IFoS — CSAT Paper II', durationMin: 120, pos: 2.5, neg: 5 / 6, exam: 'IFoS' }
+      };
+      const cfg = cfgMap[code] || cfgMap.RRB;
+      const ok = await showConfirmModal({
+        title: `Start ${cfg.title}`,
+        message: `Official Duration: ${cfg.durationMin} minutes · Marking: +${cfg.pos} / -${cfg.neg.toFixed(2)}. Once started, the deadline cannot be paused or reset by refreshing.`,
+        confirmText: 'Start Mock Test'
+      });
+      if (!ok) return;
+      const bank = QUESTION_BANK.filter(q => q.exam === (code === 'RRB_GRAD' ? 'RRB' : cfg.exam));
+      const qs = bank.length ? bank : QUESTION_BANK.slice(0, 5);
+      const now = Date.now();
+      state.activeMockAttempt = {
+        attemptId: `mock_${now}`,
+        code,
+        exam: cfg.exam,
+        title: cfg.title,
+        durationMin: cfg.durationMin,
+        pos: cfg.pos,
+        neg: cfg.neg,
+        startedAt: now,
+        deadlineAt: now + cfg.durationMin * 60 * 1000,
+        questions: qs,
+        answers: {},
+        markedForReview: {},
+        currentIndex: 0,
+        submitted: false
+      };
+      saveState(`Started mock: ${cfg.title}`);
+      renderMocksView(el);
+    }));
+  }
+
+  let mockTimerInterval = null;
+  function submitActiveMockAttempt(autoSubmitted = false) {
+    const m = state.activeMockAttempt;
+    if (!m || m.submitted) return;
+    m.submitted = true;
+    if (mockTimerInterval) { clearInterval(mockTimerInterval); mockTimerInterval = null; }
+    let correct = 0, wrong = 0, skipped = 0;
+    const subjectBreakdown = {};
+    m.questions.forEach((q, idx) => {
+      const sub = q.subject || 'General';
+      if (!subjectBreakdown[sub]) subjectBreakdown[sub] = { c: 0, w: 0, s: 0 };
+      const ans = m.answers[idx];
+      if (ans === undefined || ans === null) {
+        skipped++;
+        subjectBreakdown[sub].s++;
+      } else if (ans === q.ans) {
+        correct++;
+        subjectBreakdown[sub].c++;
+      } else {
+        wrong++;
+        subjectBreakdown[sub].w++;
+      }
+    });
+    const marks = Math.max(0, correct * m.pos - wrong * m.neg);
+    const attempted = correct + wrong;
+    const accuracy = attempted ? Math.round((correct / attempted) * 100) : 0;
+    const record = {
+      id: m.attemptId,
+      exam: m.exam,
+      title: m.title,
+      date: todayStr(),
+      total: m.questions.length,
+      correct,
+      wrong,
+      skipped,
+      marks,
+      accuracy,
+      subjectBreakdown
+    };
+    state.mockHistory.push(record);
+    state.activeMockAttempt = null;
+    saveState(`${autoSubmitted ? 'Auto-submitted' : 'Submitted'} mock: ${m.title}`);
+    if (currentUser?.authMode === 'firebase' && window.FirebaseTracker?.saveMockTestResult) {
+      window.FirebaseTracker.saveMockTestResult(currentUser.id, record).catch(() => {});
+    }
+    showToast(`${autoSubmitted ? 'Time expired — mock auto-submitted!' : 'Mock submitted!'} Score: ${marks.toFixed(2)} (${accuracy}% accuracy)`, 'success');
+    const main = document.getElementById('main-view');
+    if (main) renderMocksView(main);
+  }
+
+  function renderActiveMockExamUI(el) {
+    const m = state.activeMockAttempt;
+    if (!m || m.submitted) return;
+    const remSec = Math.max(0, Math.floor((m.deadlineAt - Date.now()) / 1000));
+    if (remSec <= 0) {
+      submitActiveMockAttempt(true);
+      return;
+    }
+    const q = m.questions[m.currentIndex] || m.questions[0];
+    const selAns = m.answers[m.currentIndex];
+    const isMarked = Boolean(m.markedForReview[m.currentIndex]);
+
+    el.innerHTML = `
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-sm font-extrabold text-slate-900">${esc(m.title)}</div>
+          <div class="text-xs text-slate-500">Question ${m.currentIndex + 1} of ${m.questions.length} · +${m.pos} / -${m.neg.toFixed(2)}</div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div id="mock-timer-disp" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-mono text-sm font-bold">${formatDurationMMSS(remSec)}</div>
+          <button type="button" id="mock-final-submit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Final Submit</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+        <div class="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <div class="text-sm font-semibold text-slate-900 leading-relaxed">${esc(q.q)}</div>
+          <div class="space-y-2">
+            ${q.opts.map((opt, oi) => `
+              <button type="button" data-mock-opt="${oi}" class="w-full text-left px-4 py-3 rounded-xl border text-xs sm:text-sm transition ${selAns === oi ? 'border-indigo-600 bg-indigo-50 text-indigo-900 font-bold' : 'border-slate-200 hover:bg-slate-50 text-slate-700'}">
+                <span class="font-bold mr-2">${String.fromCharCode(65 + oi)}.</span>${esc(opt)}
+              </button>
+            `).join('')}
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div class="flex gap-2">
+              <button type="button" id="mock-mark-rev" class="px-3 py-2 rounded-xl border ${isMarked ? 'border-amber-500 bg-amber-50 text-amber-800' : 'border-slate-300 text-slate-700'} text-xs font-bold">${isMarked ? 'Marked for Review' : 'Mark for Review'}</button>
+              <button type="button" id="mock-clear-resp" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">Clear Response</button>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" id="mock-prev" ${m.currentIndex === 0 ? 'disabled' : ''} class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold disabled:opacity-40">Previous</button>
+              <button type="button" id="mock-next" ${m.currentIndex >= m.questions.length - 1 ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-40">Next</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="text-xs font-bold uppercase text-slate-500">Question Palette</div>
+          <div class="grid grid-cols-5 gap-2">
+            ${m.questions.map((_, idx) => {
+              const ans = m.answers[idx] !== undefined && m.answers[idx] !== null;
+              const rev = Boolean(m.markedForReview[idx]);
+              const cur = idx === m.currentIndex;
+              const cls = rev ? 'bg-amber-100 text-amber-900 border-amber-400' : ans ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-slate-100 text-slate-700 border-slate-300';
+              return `<button type="button" data-mock-jump="${idx}" class="h-8 rounded-lg border text-xs font-bold ${cls} ${cur ? 'ring-2 ring-indigo-600' : ''}">${idx + 1}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (mockTimerInterval) clearInterval(mockTimerInterval);
+    mockTimerInterval = setInterval(() => {
+      const curM = state.activeMockAttempt;
+      if (!curM || curM.submitted) { clearInterval(mockTimerInterval); mockTimerInterval = null; return; }
+      const r = Math.max(0, Math.floor((curM.deadlineAt - Date.now()) / 1000));
+      const d = document.getElementById('mock-timer-disp');
+      if (d) d.textContent = formatDurationMMSS(r);
+      if (r <= 0) submitActiveMockAttempt(true);
+    }, 1000);
+
+    el.querySelectorAll('[data-mock-opt]').forEach(b => b.addEventListener('click', () => {
+      m.answers[m.currentIndex] = Number(b.getAttribute('data-mock-opt'));
+      saveState();
+      renderActiveMockExamUI(el);
+    }));
+    el.querySelectorAll('[data-mock-jump]').forEach(b => b.addEventListener('click', () => {
+      m.currentIndex = Number(b.getAttribute('data-mock-jump'));
+      renderActiveMockExamUI(el);
+    }));
+    el.querySelector('#mock-mark-rev').addEventListener('click', () => {
+      m.markedForReview[m.currentIndex] = !m.markedForReview[m.currentIndex];
+      saveState();
+      renderActiveMockExamUI(el);
+    });
+    el.querySelector('#mock-clear-resp').addEventListener('click', () => {
+      delete m.answers[m.currentIndex];
+      saveState();
+      renderActiveMockExamUI(el);
+    });
+    el.querySelector('#mock-prev').addEventListener('click', () => {
+      if (m.currentIndex > 0) { m.currentIndex--; renderActiveMockExamUI(el); }
+    });
+    el.querySelector('#mock-next').addEventListener('click', () => {
+      if (m.currentIndex < m.questions.length - 1) { m.currentIndex++; renderActiveMockExamUI(el); }
+    });
+    el.querySelector('#mock-final-submit').addEventListener('click', async () => {
+      const ok = await showConfirmModal({
+        title: 'Submit Mock Examination',
+        message: 'Are you sure you want to submit? You cannot change your answers after submission.',
+        confirmText: 'Submit Now',
+        danger: true
+      });
+      if (ok) submitActiveMockAttempt(false);
+    });
   }
 
   // =========================================================================
