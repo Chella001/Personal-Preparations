@@ -4163,7 +4163,15 @@
     }
   }
 
-  document.getElementById('sidebar-logout-btn').addEventListener('click', logoutUser);
+  document.getElementById('sidebar-logout-btn').addEventListener('click', async () => {
+    const ok = await showConfirmModal({
+      title: 'Sign Out',
+      message: 'Are you sure you want to log out? Your study progress is saved in Cloud Firestore.',
+      confirmText: 'Logout',
+      danger: true
+    });
+    if (ok) logoutUser();
+  });
 
   // Initial Bootstrap: Restore Authenticated Session OR Open Public Landing / Preserved Selection
   (async function bootstrapApp() {
