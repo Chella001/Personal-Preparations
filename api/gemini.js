@@ -1,30 +1,28 @@
 import { GoogleGenAI } from '@google/genai';
-import { getApps, initializeApp, cert } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 
-// Initialize Firebase Admin SDK once when server-side credentials are configured
-function getFirebaseAdminAuth() {
-  const existingApps = getApps();
-  if (!existingApps.length) {
-    const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
-    const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-    const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY
-      ? process.env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n')
-      : undefined;
+// Verify Firebase Authentication ID token via Firebase Identity Toolkit REST API
+// (avoids firebase-admin -> jwks-rsa -> jose ERR_REQUIRE_ESM on Vercel Node.js runtime)
+async function verifyFirebaseIdToken(idToken) {
+  const apiKey = process.env.FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!apiKey) return null; // Skip token check only if Firebase Web API key is not configured
 
-    if (projectId && clientEmail && privateKey) {
-      initializeApp({
-        credential: cert({
-          projectId,
-          clientEmail,
-          privateKey
-        })
-      });
-    } else {
-      return null;
+  const resp = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken })
     }
+  );
+  if (!resp.ok) {
+    throw new Error('Invalid or expired Firebase Authentication token');
   }
-  return getAuth();
+  const data = await resp.json();
+  const user = data?.users?.[0];
+  if (!user?.localId) {
+    throw new Error('Invalid Firebase user');
+  }
+  return user.localId;
 }
 
 // Simple per-user rate limiter (30 requests / 60 seconds)
@@ -51,18 +49,17 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   let userKey = req.headers['x-forwarded-for'] || 'anon';
-  const adminAuth = getFirebaseAdminAuth();
-  if (adminAuth) {
+  const firebaseApiKey = process.env.FIREBASE_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (firebaseApiKey) {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (!token) {
       return res.status(401).json({ error: 'Missing Firebase Authentication token' });
     }
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
-      userKey = decoded.uid;
+      userKey = await verifyFirebaseIdToken(token);
     } catch (err) {
-      return res.status(401).json({ error: 'Invalid or expired Firebase Authentication token' });
+      return res.status(401).json({ error: err.message || 'Invalid or expired Firebase Authentication token' });
     }
   }
 
