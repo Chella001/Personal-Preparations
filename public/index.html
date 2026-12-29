@@ -862,6 +862,155 @@
   let currentView = 'dashboard';
   let activeTimer = null;
   let studySessionSeconds = 0;
+
+  function getActiveSessionElapsedSeconds(sess) {
+    if (!sess) return 0;
+    const base = Number(sess.accumulatedDurationSeconds || 0);
+    if (sess.sessionStatus === 'active' && sess.lastResumedAt) {
+      const delta = Math.max(0, Math.floor((Date.now() - sess.lastResumedAt) / 1000));
+      // Safe recovery: cap single unpaused gap at 4 hours (14400s) to avoid overnight overcount
+      return base + Math.min(delta, 14400);
+    }
+    return base;
+  }
+
+  function formatDurationMMSS(totalSec) {
+    const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const s = String(totalSec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function ensureActiveTimerTick() {
+    if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+    const sess = state.activeStudySession;
+    if (!sess || sess.sessionStatus !== 'active') return;
+    activeTimer = setInterval(() => {
+      const cur = state.activeStudySession;
+      if (!cur || cur.sessionStatus !== 'active') {
+        clearInterval(activeTimer);
+        activeTimer = null;
+        return;
+      }
+      const elapsed = getActiveSessionElapsedSeconds(cur);
+      studySessionSeconds = elapsed;
+      const formatted = formatDurationMMSS(elapsed);
+      const disp = document.getElementById('study-timer-display');
+      if (disp) disp.textContent = formatted;
+      const tutorDisp = document.getElementById('tutor-session-timer');
+      if (tutorDisp) tutorDisp.textContent = formatted;
+      if (cur.plannedDurationSeconds && elapsed >= cur.plannedDurationSeconds && !cur.plannedNotified) {
+        cur.plannedNotified = true;
+        saveState();
+        showToast('Your planned study time has ended. You can continue studying, pause, or end the session.', 'info');
+      }
+    }, 1000);
+  }
+
+  function startOrReuseStudySession(topic) {
+    const existing = state.activeStudySession;
+    if (existing && existing.topicId === topic.id && existing.sessionStatus !== 'ended') {
+      if (existing.sessionStatus === 'paused') {
+        existing.lastResumedAt = Date.now();
+        existing.pausedAt = null;
+        existing.sessionStatus = 'active';
+      }
+      studySessionSeconds = getActiveSessionElapsedSeconds(existing);
+      ensureActiveTimerTick();
+      saveState();
+      return existing;
+    }
+    const isWeak = topic.status === 'W' || topic.baselineTag === 'weak';
+    const isStrong = topic.status === 'S' || topic.status === '✓';
+    const plannedMins = isWeak ? 45 : isStrong ? 20 : 30;
+    const now = Date.now();
+    const sess = {
+      sessionId: `sess_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      examId: topic.exam,
+      topicId: topic.id,
+      topicName: topic.name,
+      subject: topic.subject,
+      startedAt: now,
+      lastResumedAt: now,
+      accumulatedDurationSeconds: 0,
+      pausedAt: null,
+      endedAt: null,
+      sessionStatus: 'active',
+      plannedDurationSeconds: plannedMins * 60,
+      plannedNotified: false
+    };
+    state.activeStudySession = sess;
+    studySessionSeconds = 0;
+    ensureActiveTimerTick();
+    saveState(`Started study session: ${topic.name}`);
+    if (currentUser?.authMode === 'firebase' && window.FirebaseTracker?.saveStudySession) {
+      window.FirebaseTracker.saveStudySession(currentUser.id, {
+        id: sess.sessionId,
+        examId: sess.examId,
+        subject: sess.subject,
+        topicsStudied: [sess.topicName],
+        startTime: new Date(now).toISOString(),
+        completionStatus: 'active'
+      }).catch(() => {});
+    }
+    return sess;
+  }
+
+  function pauseActiveStudySession() {
+    const sess = state.activeStudySession;
+    if (!sess || sess.sessionStatus !== 'active') return;
+    sess.accumulatedDurationSeconds = getActiveSessionElapsedSeconds(sess);
+    sess.pausedAt = Date.now();
+    sess.lastResumedAt = null;
+    sess.sessionStatus = 'paused';
+    if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+    studySessionSeconds = sess.accumulatedDurationSeconds;
+    saveState(`Paused study session: ${sess.topicName}`);
+  }
+
+  function resumeActiveStudySession() {
+    const sess = state.activeStudySession;
+    if (!sess || sess.sessionStatus !== 'paused') return;
+    sess.lastResumedAt = Date.now();
+    sess.pausedAt = null;
+    sess.sessionStatus = 'active';
+    ensureActiveTimerTick();
+    saveState(`Resumed study session: ${sess.topicName}`);
+  }
+
+  function endActiveStudySession() {
+    const sess = state.activeStudySession;
+    if (!sess) return;
+    const totalSec = getActiveSessionElapsedSeconds(sess);
+    const loggedMins = Math.max(1, Math.round(totalSec / 60));
+    if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+    sess.accumulatedDurationSeconds = totalSec;
+    sess.endedAt = Date.now();
+    sess.sessionStatus = 'ended';
+
+    const log = getOrCreateTodayLog();
+    log.actualMinutes += loggedMins;
+    if (!log.topicsPlanned.includes(sess.topicName)) log.topicsPlanned.push(sess.topicName);
+    const t = state.syllabus.find(x => x.id === sess.topicId);
+    if (t && t.status === 'N') t.status = '~';
+
+    if (currentUser?.authMode === 'firebase' && window.FirebaseTracker?.saveStudySession) {
+      window.FirebaseTracker.saveStudySession(currentUser.id, {
+        id: sess.sessionId,
+        examId: sess.examId,
+        subject: sess.subject,
+        topicsStudied: [sess.topicName],
+        startTime: new Date(sess.startedAt).toISOString(),
+        endTime: new Date(sess.endedAt).toISOString(),
+        durationMinutes: loggedMins,
+        completionStatus: 'completed'
+      }).catch(() => {});
+    }
+
+    state.activeStudySession = null;
+    studySessionSeconds = 0;
+    saveState(`Ended study session (${loggedMins}m): ${sess.topicName}`);
+    showToast(`Saved ${loggedMins} min study session for ${sess.topicName}.`, 'success');
+  }
   let activePractice = null; // { exam, stage, topicId, questions, answers, startedAt, submitted, isMock, mockTitle }
   let chartInstances = {};
 
@@ -2019,7 +2168,10 @@
       });
     });
 
-    el.querySelector('#today-teach-btn').addEventListener('click', () => launchTutorForTopic(t.id));
+    el.querySelector('#today-teach-btn').addEventListener('click', () => {
+      startOrReuseStudySession(t);
+      launchTutorForTopic(t.id);
+    });
     el.querySelector('#today-drill-btn').addEventListener('click', () => startPracticeForTopic(t));
     el.querySelector('#today-log-rev-btn').addEventListener('click', () => {
       const nextStage = Math.min(5, (t.revisionStage || 0) + 1);
@@ -2037,30 +2189,29 @@
     el.querySelector('#mode-timed').addEventListener('click', () => { state.config.studyMode = 'TIMED'; saveState(); renderTodayStudyView(el); });
     el.querySelector('#mode-free').addEventListener('click', () => { state.config.studyMode = 'FREE'; saveState(); renderTodayStudyView(el); });
     el.querySelector('#timer-toggle-btn').addEventListener('click', () => {
-      if (activeTimer) {
-        clearInterval(activeTimer);
-        activeTimer = null;
+      const sess = state.activeStudySession;
+      if (sess && sess.sessionStatus === 'active') {
+        pauseActiveStudySession();
+      } else if (sess && sess.sessionStatus === 'paused') {
+        resumeActiveStudySession();
       } else {
-        activeTimer = setInterval(() => {
-          studySessionSeconds += 1;
-          const disp = document.getElementById('study-timer-display');
-          if (disp) {
-            disp.textContent = `${String(Math.floor(studySessionSeconds / 60)).padStart(2,'0')}:${String(studySessionSeconds % 60).padStart(2,'0')}`;
-          }
-        }, 1000);
+        startOrReuseStudySession(t);
       }
       renderTodayStudyView(el);
     });
     el.querySelector('#timer-save-btn').addEventListener('click', () => {
-      const loggedMins = Math.max(1, Math.round(studySessionSeconds / 60));
-      if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
-      studySessionSeconds = 0;
-      const log = getOrCreateTodayLog();
-      log.actualMinutes += loggedMins;
-      if (!log.topicsPlanned.includes(t.name)) log.topicsPlanned.push(t.name);
-      if (t.status === 'N') t.status = '~';
-      saveState(`Logged ${loggedMins} min study on ${t.name}`);
-      showToast(`Saved ${loggedMins} min study session to Daily Tracker.`, 'success');
+      if (state.activeStudySession) {
+        endActiveStudySession();
+      } else {
+        const loggedMins = Math.max(1, Math.round(studySessionSeconds / 60));
+        studySessionSeconds = 0;
+        const log = getOrCreateTodayLog();
+        log.actualMinutes += loggedMins;
+        if (!log.topicsPlanned.includes(t.name)) log.topicsPlanned.push(t.name);
+        if (t.status === 'N') t.status = '~';
+        saveState(`Logged ${loggedMins} min study on ${t.name}`);
+        showToast(`Saved ${loggedMins} min study session to Daily Tracker.`, 'success');
+      }
       renderTodayStudyView(el);
     });
   }
@@ -3611,7 +3762,13 @@
       saveState('Authenticated & synced with Cloud Firestore');
       document.getElementById('public-shell').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('hidden');
-      navigate('dashboard');
+      if (state.activeStudySession && state.activeStudySession.sessionStatus !== 'ended') {
+        studySessionSeconds = getActiveSessionElapsedSeconds(state.activeStudySession);
+        if (state.activeStudySession.sessionStatus === 'active') ensureActiveTimerTick();
+        navigate('tutor');
+      } else {
+        navigate('dashboard');
+      }
     } catch (err) {
       console.error('Firestore profile load failed:', err);
       showToast('Signed in, but Cloud Firestore sync failed: ' + (err?.message || 'Unknown error'), 'error');
