@@ -3274,6 +3274,7 @@
               Import / Restore JSON
               <input id="set-import-file" type="file" accept=".json" class="hidden" />
             </label>
+            <button type="button" id="set-reset-today-btn" class="px-4 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold">Reset Today's Progress</button>
           </div>
         </div>
 
@@ -3345,6 +3346,24 @@
     });
 
     el.querySelector('#set-export-btn').addEventListener('click', exportBackupJson);
+    el.querySelector('#set-reset-today-btn').addEventListener('click', () => {
+      if (!confirm("Reset today's study log, active timer, and topics learned today?")) return;
+      const t = todayStr();
+      state.dailyLogs = state.dailyLogs.filter(l => l.date !== t);
+      state.activeStudySession = null;
+      if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+      studySessionSeconds = 0;
+      state.syllabus.forEach(top => {
+        if (top.lastStudied === t) {
+          top.status = 'N';
+          top.lastStudied = null;
+          if (Array.isArray(top.checklist)) top.checklist.forEach(c => { c.done = false; });
+        }
+      });
+      saveState("Reset today's progress");
+      showToast("Today's progress has been reset and synced.", 'success');
+      renderSettingsView(el);
+    });
     el.querySelector('#set-import-file').addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
