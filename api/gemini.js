@@ -75,8 +75,9 @@ export default async function handler(req, res) {
     const { prompt, systemInstruction, model } = req.body || {};
     if (!prompt) return res.status(400).json({ error: 'Missing prompt' });
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const effectiveModel = !model || model === 'gemini-2.5-flash' ? 'gemini-3.5-flash-lite' : model;
     const response = await ai.models.generateContent({
-      model: model || 'gemini-3.5-flash-lite',
+      model: effectiveModel,
       contents: prompt,
       config: systemInstruction ? { systemInstruction } : undefined
     });
