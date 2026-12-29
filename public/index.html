@@ -1090,10 +1090,10 @@
       fetchOpts = {
         method: 'POST',
         headers,
-        body: JSON.stringify({ prompt: promptText, systemInstruction: sys, model: sync.model || 'gemini-2.5-flash' })
+        body: JSON.stringify({ prompt: promptText, systemInstruction: sys, model: sync.model || 'gemini-3.5-flash-lite' })
       };
     } else if (sync.mode === 'direct' && sync.apiKey.trim()) {
-      const model = encodeURIComponent(sync.model || 'gemini-2.5-flash');
+      const model = encodeURIComponent(sync.model || 'gemini-3.5-flash-lite');
       url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(sync.apiKey.trim())}`;
       fetchOpts = {
         method: 'POST',
