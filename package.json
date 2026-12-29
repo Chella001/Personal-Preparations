@@ -4,6 +4,8 @@
   "type": "module",
   "dependencies": {
     "@google/genai": "^1.0.0",
-    "@supabase/supabase-js": "^2.49.1"
+    "@supabase/supabase-js": "^2.49.1",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0"
   }
 }

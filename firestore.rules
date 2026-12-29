@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{userId}
+//   - uid: string (required, immutable, must equal userId)
+//   - email: string (required, non-empty, max 320 chars)
+//   - accountStatus: string (optional, 'active' or 'suspended')
+//   - displayName: string (optional, max 100 chars)
+//   - Disallowed privilege fields: role, isAdmin, admin, claims, permissions
+//
+// Subcollections under users/{userId}:
+//   - settings/{docId}
+//   - examSelections/{examId} (examId in ['rrb_ntpc_ug', 'rrb_ntpc_graduate', 'upsc_ifos_2027'])
+//   - examProgress/{examId} (examId in ['rrb_ntpc_ug', 'rrb_ntpc_graduate', 'upsc_ifos_2027'])
+//   - topicProgress/{topicId}
+//   - studySessions/{sessionId}
+//   - questionAttempts/{attemptId}
+//   - mockTests/{mockId}
+//   - errorLog/{errorId}
+//   - revisionTasks/{revisionId}
+//   - dailyReports/{reportId}
+//   - weeklyReports/{reportId}
+//   - aiLearningHistory/{recordId}
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidExamId(examId) {
+      return examId in ['rrb_ntpc_ug', 'rrb_ntpc_graduate', 'upsc_ifos_2027'];
+    }
+
+    function isValidUserProfile(userId) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().size() <= 30
+        && data.uid is string
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() > 0
+        && data.email.size() <= 320
+        && !('role' in data)
+        && !('isAdmin' in data)
+        && !('admin' in data)
+        && !('claims' in data)
+        && !('permissions' in data)
+        && (!('accountStatus' in data) || data.accountStatus in ['active', 'suspended'])
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100));
+    }
+
+    function isValidSubcollectionDoc() {
+      let data = request.resource.data;
+      return data is map
+        && data.keys().size() <= 50
+        && (!('uid' in data) || data.uid == request.auth.uid);
+    }
+
+    // ===============================================================
+    // User Profile & Nested Subcollections
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(userId);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(userId)
+        && request.resource.data.uid == resource.data.uid;
+
+      match /settings/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /examSelections/{examId} {
+        allow read, delete: if isOwner(userId) && isValidExamId(examId);
+        allow create, update: if isOwner(userId) && isValidExamId(examId) && isValidSubcollectionDoc();
+      }
+
+      match /examProgress/{examId} {
+        allow read, delete: if isOwner(userId) && isValidExamId(examId);
+        allow create, update: if isOwner(userId) && isValidExamId(examId) && isValidSubcollectionDoc();
+      }
+
+      match /topicProgress/{topicId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /studySessions/{sessionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /questionAttempts/{attemptId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /mockTests/{mockId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /errorLog/{errorId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /revisionTasks/{revisionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /dailyReports/{reportId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /weeklyReports/{reportId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+
+      match /aiLearningHistory/{recordId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcollectionDoc();
+      }
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

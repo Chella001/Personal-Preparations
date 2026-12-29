@@ -1,5 +1,45 @@
 import { GoogleGenAI } from '@google/genai';
-import { createClient } from '@supabase/supabase-js';
+import admin from 'firebase-admin';
+
+// Initialize Firebase Admin SDK once when server-side credentials are configured
+function getFirebaseAdminAuth() {
+  if (!admin.apps.length) {
+    const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
+    const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
+    const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY
+      ? process.env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n')
+      : undefined;
+
+    if (projectId && clientEmail && privateKey) {
+      admin.initializeApp({
+        credential: admin.credential.cert({
+          projectId,
+          clientEmail,
+          privateKey
+        })
+      });
+    } else {
+      return null;
+    }
+  }
+  return admin.auth();
+}
+
+// Simple per-user rate limiter (30 requests / 60 seconds)
+const rateMap = new Map();
+function checkRateLimit(key) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxReq = 30;
+  const entry = rateMap.get(key) || { count: 0, resetAt: now + windowMs };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + windowMs;
+  }
+  entry.count += 1;
+  rateMap.set(key, entry);
+  return entry.count <= maxReq;
+}
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -8,15 +48,24 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  // Validate Supabase Auth JWT when SUPABASE_URL is configured
-  if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY) {
+  let userKey = req.headers['x-forwarded-for'] || 'anon';
+  const adminAuth = getFirebaseAdminAuth();
+  if (adminAuth) {
     const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '');
-    if (token) {
-      const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
-      const { error } = await sb.auth.getUser(token);
-      if (error) return res.status(401).json({ error: 'Invalid authentication token' });
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
+      return res.status(401).json({ error: 'Missing Firebase Authentication token' });
     }
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      userKey = decoded.uid;
+    } catch (err) {
+      return res.status(401).json({ error: 'Invalid or expired Firebase Authentication token' });
+    }
+  }
+
+  if (!checkRateLimit(userKey)) {
+    return res.status(429).json({ error: 'Rate limit exceeded. Please wait a minute before trying again.' });
   }
 
   if (!process.env.GEMINI_API_KEY) {

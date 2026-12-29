@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>My Exam Preparation Tracker — RRB NTPC UG & UPSC IFoS 2027</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script type="module" src="/js/firebase/index.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -211,6 +211,23 @@
         cbt2: { questions: 120, marks: 120, durationMin: 90, pos: 1, neg: 1/3, breakdown: 'GA 50 | Maths 35 | Reasoning 35' }
       }
     },
+    rrbGrad: {
+      examId: 'rrb_ntpc_graduate',
+      examName: 'RRB NTPC Graduate (CEN 06/2026)',
+      cycle: 'CEN 06/2026',
+      cenNumber: 'CEN 06/2026',
+      applicationStatus: 'Applied',
+      stagesNote: 'CBT 1, CBT 2, Document Verification & Medical Examination (CBTST dispensed with for typist posts)',
+      sourceUrl: 'https://rrb.indianrailways.gov.in/',
+      cbt1Date: null,
+      cbt1Status: 'Applied — Awaiting Official CBT 1 Date',
+      cbt2Date: null,
+      cbt2Status: 'Not Announced',
+      pattern: {
+        cbt1: { questions: 100, marks: 100, durationMin: 90, pos: 1, neg: 1/3, breakdown: 'GA 40 | Maths 30 | Reasoning 30' },
+        cbt2: { questions: 120, marks: 120, durationMin: 90, pos: 1, neg: 1/3, breakdown: 'GA 50 | Maths 35 | Reasoning 35' }
+      }
+    },
     ifos: {
       examName: 'UPSC Indian Forest Service (IFoS) – 2027 Prelims',
       note: 'Conducted through UPSC Civil Services (Preliminary) Examination, 2027 (GS Paper I & CSAT Paper II tracked separately).',
@@ -407,6 +424,36 @@
     }, new Set([
       'Basic Numeracy', 'Percentage', 'Ratio and Proportion', 'Average', 'Profit and Loss', 'Time and Work', 'Data Interpretation'
     ]));
+
+    // ---- RRB NTPC GRADUATE (CEN 06/2026) — CBT 1 & CBT 2 (Independent Progress) ----
+    const gradMath = [
+      'Number System', 'Decimals', 'Fractions', 'LCM and HCF', 'Ratio and Proportion',
+      'Percentage', 'Mensuration', 'Time and Work', 'Time and Distance',
+      'Simple Interest', 'Compound Interest', 'Profit and Loss',
+      'Elementary Algebra', 'Geometry', 'Trigonometry', 'Elementary Statistics'
+    ];
+    const gradReas = [
+      'Analogies', 'Number Series', 'Alphabetical Series', 'Coding and Decoding',
+      'Mathematical Operations', 'Similarities and Differences', 'Relationships',
+      'Analytical Reasoning', 'Syllogism', 'Jumbling', 'Venn Diagrams', 'Puzzles',
+      'Data Sufficiency', 'Statement and Conclusion', 'Statement and Courses of Action',
+      'Decision Making', 'Maps', 'Interpretation of Graphs'
+    ];
+    const gradGA = [
+      'Current Events', 'Games and Sports', 'Art and Culture of India', 'Indian Literature',
+      'Monuments and Places of India', 'General Science', 'Life Science up to Class 10 CBSE',
+      'Indian History', 'Indian Freedom Struggle', 'Physical Geography', 'Social Geography',
+      'Economic Geography', 'Indian Polity', 'Indian Constitution', 'Governance',
+      'Scientific and Technological Developments', 'Space Programme of India',
+      'Nuclear Programme of India', 'United Nations', 'Important World Organisations',
+      'Environmental Issues', 'Basics of Computers'
+    ];
+    addTopics('RRB_GRAD', 'CBT 1', 'Mathematics', gradMath);
+    addTopics('RRB_GRAD', 'CBT 1', 'General Intelligence and Reasoning', gradReas);
+    addTopics('RRB_GRAD', 'CBT 1', 'General Awareness', gradGA);
+    addTopics('RRB_GRAD', 'CBT 2', 'Mathematics', gradMath);
+    addTopics('RRB_GRAD', 'CBT 2', 'General Intelligence and Reasoning', gradReas);
+    addTopics('RRB_GRAD', 'CBT 2', 'General Awareness', gradGA);
 
     return list;
   }
@@ -739,14 +786,14 @@
       const raw = sessionStorage.getItem(PENDING_EXAMS_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) return arr.filter(x => x === 'RRB' || x === 'IFoS');
+        if (Array.isArray(arr)) return arr.filter(x => x === 'RRB' || x === 'RRB_GRAD' || x === 'IFoS');
       }
     } catch (_) {}
     return [];
   }
 
   function setPendingExams(arr) {
-    const clean = [...new Set(arr.filter(x => x === 'RRB' || x === 'IFoS'))];
+    const clean = [...new Set(arr.filter(x => x === 'RRB' || x === 'RRB_GRAD' || x === 'IFoS'))];
     try { sessionStorage.setItem(PENDING_EXAMS_KEY, JSON.stringify(clean)); } catch (_) {}
     return clean;
   }
@@ -841,15 +888,8 @@
       } catch (e) {
         console.warn('localStorage save failed:', e);
       }
-      if (supabaseClient && currentUser.authMode === 'supabase') {
-        supabaseClient.from('study_profiles').upsert({
-          user_id: currentUser.id,
-          full_name: currentUser.name,
-          email: currentUser.email,
-          selected_exams: getActiveExams(),
-          state_json: state,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'user_id' }).then(() => {}).catch(() => {});
+      if (currentUser.authMode === 'firebase' && window.FirebaseTracker?.saveAppStateSnapshot) {
+        window.FirebaseTracker.saveAppStateSnapshot(currentUser.id, state).catch(() => {});
       }
     }
     updateSyncIndicators();
@@ -1030,7 +1070,8 @@
   async function callGemini(promptText, systemInstruction) {
     const sync = state.syncState;
     const sys = systemInstruction ||
-      'You are an expert personal tutor for ONLY TWO Indian exams: RRB NTPC Undergraduate (12th Level) and UPSC Indian Forest Service (IFoS) 2027 Prelims (GS Paper I & CSAT Paper II). ' +
+      'You are an expert personal tutor for ONLY THREE Indian exams: RRB NTPC Undergraduate (12th Level, CEN 07/2026), RRB NTPC Graduate (CEN 06/2026), and UPSC Indian Forest Service (IFoS) 2027 Prelims (GS Paper I & CSAT Paper II). ' +
+      'Clearly differentiate questions and difficulty between RRB NTPC Undergraduate and RRB NTPC Graduate. Never claim a generated question is an actual PYQ without verification. ' +
       'The student may write in Tamil, Tanglish, or English. ALWAYS reply in simple, clear English. Keep mathematical formulas and technical terms in English. ' +
       'Use the 5-step teaching method when teaching: Step 1 Concept from zero with small numbers; Step 2 Visual diagram/table/flowchart in clean text; Step 3 Worked Example (Given, Asked, Formula, Calculation, Answer, Why it works); Step 4 Easy-to-hard practice; Step 5 Active recall question. Never assume basics.';
 
@@ -1039,9 +1080,16 @@
 
     if (sync.mode === 'proxy' && sync.proxyUrl.trim()) {
       url = sync.proxyUrl.trim();
+      const headers = { 'Content-Type': 'application/json' };
+      if (window.FirebaseTracker?.getCurrentIdToken) {
+        try {
+          const idToken = await window.FirebaseTracker.getCurrentIdToken();
+          if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+        } catch (_) {}
+      }
       fetchOpts = {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ prompt: promptText, systemInstruction: sys, model: sync.model || 'gemini-2.5-flash' })
       };
     } else if (sync.mode === 'direct' && sync.apiKey.trim()) {
@@ -1272,8 +1320,10 @@
   // =========================================================================
   function renderDashboard(el) {
     const rrbM = getExamMetrics('RRB');
+    const rrbGradM = getExamMetrics('RRB_GRAD');
     const ifosM = getExamMetrics('IFoS');
     const rrbNotif = state.notifications.rrb;
+    const rrbGradNotif = state.notifications.rrbGrad || DEFAULT_NOTIFICATIONS.rrbGrad;
     const ifosNotif = state.notifications.ifos;
     const today = todayStr();
     const rrbCbt1Days = daysBetween(today, rrbNotif.cbt1Date);
@@ -1287,6 +1337,28 @@
     const csatPct = getStageCompletionPct('IFoS', 'CSAT Paper II');
 
     el.innerHTML = `
+      <!-- Combined 3-Exam Readiness Banner -->
+      ${hasExam('RRB_GRAD') ? `
+      <div class="bg-white rounded-2xl border-2 border-sky-200 p-5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">${esc(rrbGradNotif.cenNumber)} · ${esc(rrbGradNotif.applicationStatus)}</span>
+            <h2 class="text-lg font-extrabold text-slate-900 mt-1">${esc(rrbGradNotif.examName)}</h2>
+            <p class="text-xs text-slate-500">${esc(rrbGradNotif.stagesNote)}</p>
+          </div>
+          <div class="text-right">
+            <div class="text-2xl font-extrabold text-sky-700">${rrbGradM.pct}%</div>
+            <div class="text-[11px] text-slate-500">Syllabus Complete (${rrbGradM.completed}/${rrbGradM.total})</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">CBT 1</div><div class="font-bold text-slate-900">${esc(rrbGradNotif.cbt1Status)}</div></div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">CBT 2</div><div class="font-bold text-slate-900">${esc(rrbGradNotif.cbt2Status)}</div></div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">Mock Accuracy</div><div class="font-bold text-slate-900">${rrbGradM.accuracy !== null ? rrbGradM.accuracy + '%' : 'No mocks yet'}</div></div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">Weak Topics</div><div class="font-bold text-rose-700">${rrbGradM.weakCount}</div></div>
+        </div>
+      </div>` : ''}
+
       <!-- Gemini Connection Banner -->
       <div class="rounded-2xl border ${state.syncState.connected ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} p-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-start gap-3">
@@ -3190,8 +3262,8 @@
   }
 
   async function logoutUser() {
-    if (supabaseClient && currentUser?.authMode === 'supabase') {
-      try { await supabaseClient.auth.signOut(); } catch (_) {}
+    if (currentUser?.authMode === 'firebase' && window.FirebaseTracker?.logoutFirebase) {
+      try { await window.FirebaseTracker.logoutFirebase(); } catch (_) {}
     }
     currentUser = null;
     try { localStorage.removeItem(ACTIVE_SESSION_KEY); } catch (_) {}
@@ -3251,9 +3323,11 @@
   function renderExamSelectionPage(el) {
     const selected = getPendingExams();
     const hasR = selected.includes('RRB');
+    const hasRG = selected.includes('RRB_GRAD');
     const hasI = selected.includes('IFoS');
+    const examLabel = x => x === 'RRB' ? 'RRB NTPC Undergraduate' : x === 'RRB_GRAD' ? 'RRB NTPC Graduate (CEN 06/2026)' : 'UPSC Indian Forest Service (IFoS) 2027';
     const summaryText = selected.length
-      ? selected.map(x => x === 'RRB' ? 'RRB NTPC Undergraduate' : 'UPSC Indian Forest Service (IFoS) 2027').join(' + ')
+      ? selected.map(examLabel).join(' + ')
       : 'None selected yet';
 
     el.innerHTML = `
@@ -3270,7 +3344,7 @@
           <p class="text-xs sm:text-sm text-slate-600">Select one or both examinations below. Your selection is preserved temporarily until you log in or create an account.</p>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
           <button type="button" id="card-select-rrb" class="text-left rounded-2xl border-2 p-6 transition-all ${hasR ? 'border-indigo-600 bg-indigo-50/70 shadow-md ring-2 ring-indigo-200' : 'border-slate-200 bg-white hover:border-indigo-300'}">
             <div class="flex items-center justify-between mb-3">
               <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800">Option 1</span>
@@ -3284,9 +3358,22 @@
             </ul>
           </button>
 
+          <button type="button" id="card-select-rrb-grad" class="text-left rounded-2xl border-2 p-6 transition-all ${hasRG ? 'border-sky-600 bg-sky-50/70 shadow-md ring-2 ring-sky-200' : 'border-slate-200 bg-white hover:border-sky-300'}">
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">Option 2</span>
+              <span class="w-6 h-6 rounded-full flex items-center justify-center border-2 ${hasRG ? 'bg-sky-600 border-sky-600 text-white' : 'border-slate-300 bg-white'}">${hasRG ? '✓' : ''}</span>
+            </div>
+            <h2 class="text-lg font-extrabold text-slate-900">RRB NTPC Graduate</h2>
+            <ul class="mt-3 space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+              <li>Graduate-level railway recruitment (CEN 06/2026)</li>
+              <li>CBT 1 &amp; CBT 2 preparation</li>
+              <li>Mathematics, General Intelligence &amp; Reasoning, General Awareness</li>
+            </ul>
+          </button>
+
           <button type="button" id="card-select-ifos" class="text-left rounded-2xl border-2 p-6 transition-all ${hasI ? 'border-emerald-600 bg-emerald-50/70 shadow-md ring-2 ring-emerald-200' : 'border-slate-200 bg-white hover:border-emerald-300'}">
             <div class="flex items-center justify-between mb-3">
-              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Option 2</span>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">Option 3</span>
               <span class="w-6 h-6 rounded-full flex items-center justify-center border-2 ${hasI ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'}">${hasI ? '✓' : ''}</span>
             </div>
             <h2 class="text-lg font-extrabold text-slate-900">UPSC Indian Forest Service (IFoS) 2027</h2>
@@ -3316,6 +3403,11 @@
       setPendingExams(next);
       renderExamSelectionPage(el);
     });
+    el.querySelector('#card-select-rrb-grad').addEventListener('click', () => {
+      const next = hasRG ? selected.filter(x => x !== 'RRB_GRAD') : [...selected, 'RRB_GRAD'];
+      setPendingExams(next);
+      renderExamSelectionPage(el);
+    });
     el.querySelector('#card-select-ifos').addEventListener('click', () => {
       const next = hasI ? selected.filter(x => x !== 'IFoS') : [...selected, 'IFoS'];
       setPendingExams(next);
@@ -3327,18 +3419,84 @@
     });
   }
 
+  let firebaseReady = false;
+
+  async function enterFirebaseAuthenticatedApp(fbUser, isNewUser) {
+    const ft = window.FirebaseTracker;
+    const pending = getPendingExams();
+    const uid = fbUser.uid;
+    const fullName = fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Aspirant');
+
+    try {
+      const { selectedExamIds } = await ft.upsertUserProfileOnAuth({
+        uid,
+        fullName,
+        email: fbUser.email || '',
+        pendingExams: pending,
+        isNewUser
+      });
+
+      const cloudSnapshot = await ft.loadAppStateSnapshot(uid);
+      if (cloudSnapshot && cloudSnapshot.syllabus) {
+        state = cloudSnapshot;
+      } else {
+        // Check if legacy localStorage data exists and offer safe one-time migration
+        const legacyRaw = localStorage.getItem(STORAGE_KEY);
+        if (legacyRaw && !localStorage.getItem(`migrated_uid_${uid}`)) {
+          try {
+            const legacyParsed = JSON.parse(legacyRaw);
+            if (legacyParsed && legacyParsed.syllabus && confirm('Existing local study data found. Would you like to import it into your Cloud Firestore account? (Your local backup will be kept.)')) {
+              await ft.migrateLocalStateToFirestore(uid, legacyParsed);
+              state = legacyParsed;
+              localStorage.setItem(`migrated_uid_${uid}`, 'true');
+              showToast('Local study progress safely migrated to Cloud Firestore!', 'success');
+            } else {
+              state = createDefaultState();
+            }
+          } catch (_) {
+            state = createDefaultState();
+          }
+        } else {
+          state = loadStateForUser(uid);
+        }
+      }
+
+      if (selectedExamIds && selectedExamIds.length) {
+        if (!state.userProfile) state.userProfile = {};
+        state.userProfile.selectedExams = selectedExamIds;
+      }
+
+      currentUser = {
+        id: uid,
+        name: fullName,
+        email: fbUser.email || '',
+        createdAt: fbUser.metadata?.creationTime || new Date().toISOString(),
+        authMode: 'firebase'
+      };
+      try { localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(currentUser)); } catch (_) {}
+      clearPendingExams();
+      saveState('Authenticated & synced with Cloud Firestore');
+      document.getElementById('public-shell').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+      navigate('dashboard');
+    } catch (err) {
+      console.error('Firestore profile load failed:', err);
+      showToast('Signed in, but Cloud Firestore sync failed: ' + (err?.message || 'Unknown error'), 'error');
+    }
+  }
+
   function renderAuthPage(el) {
     const pending = getPendingExams();
-    const sbCfg = getSupabaseConfig();
-    const sbReady = Boolean(supabaseClient);
+    const fbCfg = window.FirebaseTracker?.getSavedFirebaseConfig?.() || { apiKey: '', authDomain: '', projectId: '', appId: '' };
+    const fbConnected = firebaseReady;
 
     el.innerHTML = `
       <header class="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <button type="button" id="auth-back-sel" class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900">
           <i data-lucide="arrow-left" class="w-4 h-4"></i> Change Exam Selection
         </button>
-        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${sbReady ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-          ${sbReady ? 'Supabase Auth Connected' : 'Local Preview Mode (Connect Supabase for Production)'}
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${fbConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+          ${fbConnected ? 'Firebase Auth &amp; Firestore Connected' : 'Local Preview Mode (Connect Firebase for Production)'}
         </span>
       </header>
 
@@ -3392,18 +3550,20 @@
 
           <div class="pt-2 border-t border-slate-100">
             <button type="button" id="btn-google-oauth" class="w-full py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs flex items-center justify-center gap-2">
-              <i data-lucide="globe" class="w-4 h-4"></i> Continue with Google (Supabase OAuth)
+              <i data-lucide="globe" class="w-4 h-4"></i> Continue with Google (Firebase Auth)
             </button>
           </div>
         </div>
 
-        <!-- Collapsible Supabase Production Connection Drawer -->
+        <!-- Collapsible Firebase Production Connection Drawer -->
         <details class="bg-white rounded-2xl border border-slate-200 p-4 text-xs">
-          <summary class="font-bold text-slate-700 cursor-pointer">Connect Real Supabase Auth &amp; Database (Production Setup)</summary>
-          <div class="mt-3 space-y-2.5">
-            <input id="sb-url-in" type="url" value="${esc(sbCfg.url)}" placeholder="https://xxxx.supabase.co" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-            <input id="sb-key-in" type="password" value="${esc(sbCfg.anonKey)}" placeholder="Supabase Publishable / Anon Key" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
-            <button type="button" id="sb-save-btn" class="px-3.5 py-2 rounded-lg bg-slate-900 text-white font-bold">Save Supabase Credentials</button>
+          <summary class="font-bold text-slate-700 cursor-pointer">Connect Firebase Web App (Production Setup)</summary>
+          <div class="mt-3 space-y-2">
+            <input id="fb-apikey-in" type="text" value="${esc(fbCfg.apiKey || '')}" placeholder="Firebase API Key" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <input id="fb-domain-in" type="text" value="${esc(fbCfg.authDomain || '')}" placeholder="Auth Domain (your-app.firebaseapp.com)" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <input id="fb-proj-in" type="text" value="${esc(fbCfg.projectId || '')}" placeholder="Project ID" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <input id="fb-appid-in" type="text" value="${esc(fbCfg.appId || '')}" placeholder="App ID" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <button type="button" id="fb-save-btn" class="px-3.5 py-2 rounded-lg bg-slate-900 text-white font-bold">Save Firebase Config</button>
           </div>
         </details>
       </main>
@@ -3429,22 +3589,31 @@
       });
     });
 
-    el.querySelector('#sb-save-btn').addEventListener('click', () => {
-      const url = el.querySelector('#sb-url-in').value.trim();
-      const anonKey = el.querySelector('#sb-key-in').value.trim();
-      try { localStorage.setItem(SUPABASE_CFG_KEY, JSON.stringify({ url, anonKey })); } catch (_) {}
-      initSupabaseClient();
-      showToast(supabaseClient ? 'Supabase Auth connected!' : 'Cleared Supabase config (Local Preview active).', 'success');
+    el.querySelector('#fb-save-btn').addEventListener('click', async () => {
+      const cfg = {
+        apiKey: el.querySelector('#fb-apikey-in').value.trim(),
+        authDomain: el.querySelector('#fb-domain-in').value.trim(),
+        projectId: el.querySelector('#fb-proj-in').value.trim(),
+        appId: el.querySelector('#fb-appid-in').value.trim()
+      };
+      window.FirebaseTracker?.saveFirebaseConfigLocally?.(cfg);
+      const res = await window.FirebaseTracker?.initFirebase?.(cfg);
+      firebaseReady = Boolean(res?.configured);
+      showToast(firebaseReady ? 'Firebase Auth & Firestore connected!' : 'Cleared Firebase config (Local Preview active).', 'success');
       renderAuthPage(el);
     });
 
     el.querySelector('#btn-google-oauth').addEventListener('click', async () => {
-      if (!supabaseClient) {
-        showErr('Connect your Supabase Project URL & Anon Key below to enable Google Sign-In.');
+      if (!firebaseReady) {
+        showErr('Connect your Firebase Web App config below (or via Vercel env vars) to enable Google Sign-In.');
         return;
       }
-      const { error } = await supabaseClient.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.href } });
-      if (error) showErr(error.message);
+      try {
+        const fbUser = await window.FirebaseTracker.loginWithGoogle();
+        await enterFirebaseAuthenticatedApp(fbUser, false);
+      } catch (err) {
+        showErr(window.FirebaseTracker.mapAuthError(err));
+      }
     });
 
     const forgotBtn = el.querySelector('#btn-forgot-pw');
@@ -3452,12 +3621,15 @@
       forgotBtn.addEventListener('click', async () => {
         const email = (el.querySelector('#l-email')?.value || '').trim();
         if (!email) { showErr('Enter your email address first to reset your password.'); return; }
-        if (supabaseClient) {
-          const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
-          if (error) showErr(error.message);
-          else showToast('Password reset email sent via Supabase Auth.', 'success');
+        if (firebaseReady) {
+          try {
+            await window.FirebaseTracker.resetPassword(email);
+            showToast('Password reset email sent via Firebase Auth.', 'success');
+          } catch (err) {
+            showErr(window.FirebaseTracker.mapAuthError(err));
+          }
         } else {
-          showToast('Password reset requires a connected Supabase Auth project.', 'warn');
+          showToast('Password reset requires a connected Firebase Auth project.', 'warn');
         }
       });
     }
@@ -3468,16 +3640,13 @@
         e.preventDefault();
         const email = el.querySelector('#l-email').value.trim().toLowerCase();
         const password = el.querySelector('#l-pass').value;
-        if (supabaseClient) {
-          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-          if (error) { showErr(error.message); return; }
-          enterAuthenticatedApp({
-            id: data.user.id,
-            name: data.user.user_metadata?.full_name || email.split('@')[0],
-            email: data.user.email,
-            createdAt: data.user.created_at,
-            authMode: 'supabase'
-          }, false);
+        if (firebaseReady) {
+          try {
+            const fbUser = await window.FirebaseTracker.loginWithEmail(email, password);
+            await enterFirebaseAuthenticatedApp(fbUser, false);
+          } catch (err) {
+            showErr(window.FirebaseTracker.mapAuthError(err));
+          }
         } else {
           let users = {};
           try { users = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '{}'); } catch (_) {}
@@ -3504,16 +3673,13 @@
         const password = el.querySelector('#r-pass').value;
         const password2 = el.querySelector('#r-pass2').value;
         if (password !== password2) { showErr('Passwords do not match.'); return; }
-        if (supabaseClient) {
-          const { data, error } = await supabaseClient.auth.signUp({ email, password, options: { data: { full_name: name } } });
-          if (error) { showErr(error.message); return; }
-          if (!data.session) {
-            showToast('Account created! Please verify your email, then log in.', 'success');
-            authTab = 'login';
-            renderAuthPage(el);
-            return;
+        if (firebaseReady) {
+          try {
+            const fbUser = await window.FirebaseTracker.registerWithEmail(name, email, password);
+            await enterFirebaseAuthenticatedApp(fbUser, true);
+          } catch (err) {
+            showErr(window.FirebaseTracker.mapAuthError(err));
           }
-          enterAuthenticatedApp({ id: data.user.id, name, email, createdAt: data.user.created_at, authMode: 'supabase' }, true);
         } else {
           let users = {};
           try { users = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '{}'); } catch (_) {}
@@ -3531,19 +3697,28 @@
 
   // Initial Bootstrap: Restore Authenticated Session OR Open Public Landing / Preserved Selection
   (async function bootstrapApp() {
-    initSupabaseClient();
-    if (supabaseClient) {
-      try {
-        const { data } = await supabaseClient.auth.getSession();
-        if (data?.session?.user) {
-          const u = data.session.user;
-          enterAuthenticatedApp({
-            id: u.id, name: u.user_metadata?.full_name || u.email.split('@')[0],
-            email: u.email, createdAt: u.created_at, authMode: 'supabase'
-          }, false);
-          return;
-        }
-      } catch (_) {}
+    if (!window.FirebaseTracker) {
+      await new Promise(resolve => {
+        window.addEventListener('firebase-tracker-ready', resolve, { once: true });
+        setTimeout(resolve, 1500);
+      });
+    }
+    if (window.FirebaseTracker) {
+      const fb = await window.FirebaseTracker.initFirebase();
+      firebaseReady = Boolean(fb?.configured);
+      if (firebaseReady) {
+        let handledInitial = false;
+        window.FirebaseTracker.subscribeAuthState(async fbUser => {
+          if (handledInitial) return;
+          handledInitial = true;
+          if (fbUser) {
+            await enterFirebaseAuthenticatedApp(fbUser, false);
+          } else {
+            showPublicShell(getPendingExams().length ? 'select-exams' : 'landing');
+          }
+        });
+        return;
+      }
     }
     try {
       const savedSess = localStorage.getItem(ACTIVE_SESSION_KEY);
@@ -3552,7 +3727,6 @@
         if (u && u.id) { enterAuthenticatedApp(u, false); return; }
       }
     } catch (_) {}
-    // If user refreshed after selecting exams before login, keep them on exam selection with preserved choice!
     showPublicShell(getPendingExams().length ? 'select-exams' : 'landing');
   })();
 })();
