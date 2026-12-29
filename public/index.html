@@ -11,8 +11,32 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.6/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js"></script>
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .prose-tutor { line-height: 1.65; word-break: break-word; overflow-wrap: anywhere; }
+    .prose-tutor h1 { font-size: 1.15rem; font-weight: 800; margin: 0.75rem 0 0.4rem; color: #0f172a; }
+    .prose-tutor h2 { font-size: 1.02rem; font-weight: 700; margin: 0.7rem 0 0.35rem; color: #1e293b; }
+    .prose-tutor h3 { font-size: 0.92rem; font-weight: 700; margin: 0.6rem 0 0.3rem; color: #334155; }
+    .prose-tutor p { margin: 0.4rem 0; }
+    .prose-tutor ul, .prose-tutor ol { margin: 0.4rem 0 0.4rem 1.25rem; padding-left: 0.25rem; }
+    .prose-tutor ul { list-style-type: disc; }
+    .prose-tutor ol { list-style-type: decimal; }
+    .prose-tutor li { margin: 0.2rem 0; }
+    .prose-tutor blockquote { border-left: 3px solid #6366f1; padding-left: 0.75rem; margin: 0.5rem 0; color: #475569; background: #f8fafc; border-radius: 0.25rem; }
+    .prose-tutor hr { border: 0; border-top: 1px solid #cbd5e1; margin: 0.75rem 0; }
+    .prose-tutor pre { background: #0f172a; color: #f8fafc; padding: 0.75rem; border-radius: 0.5rem; overflow-x: auto; max-width: 100%; margin: 0.5rem 0; font-size: 0.8rem; }
+    .prose-tutor code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; background: #e2e8f0; padding: 0.1rem 0.3rem; border-radius: 0.25rem; font-size: 0.82em; }
+    .prose-tutor pre code { background: transparent; padding: 0; color: inherit; }
+    .prose-tutor .tutor-table-wrap { overflow-x: auto; max-width: 100%; margin: 0.5rem 0; }
+    .prose-tutor table { border-collapse: collapse; width: 100%; font-size: 0.82rem; background: #ffffff; }
+    .prose-tutor th, .prose-tutor td { border: 1px solid #cbd5e1; padding: 0.4rem 0.6rem; text-align: left; }
+    .prose-tutor th { background: #f1f5f9; font-weight: 700; color: #0f172a; }
+    .prose-tutor .katex-display { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding: 0.35rem 0; margin: 0.5rem 0; }
     .nav-item.active { background-color: #eef2ff; color: #3730a3; font-weight: 600; }
     .nav-item.active-ifos { background-color: #ecfdf5; color: #065f46; font-weight: 600; }
     .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -1223,11 +1247,66 @@
   }
 
   function formatTutorText(text) {
-    return esc(text)
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-      .replace(/^## (.+)$/gm, '<h3 class="text-base">$1</h3>')
-      .replace(/\n/g, '<br>');
+    const raw = String(text || '');
+    // Protect LaTeX blocks outside fenced/inline code so Marked does not mangle _ or *
+    const mathTokens = [];
+    const stashMath = (match) => {
+      const idx = mathTokens.length;
+      mathTokens.push(match);
+      return `@@MATH_TOKEN_${idx}@@`;
+    };
+
+    // Split by code blocks/inline code first so math inside code is untouched
+    const parts = raw.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+    const protectedText = parts.map((part, i) => {
+      if (i % 2 === 1) return part; // code block or inline code
+      return part
+        .replace(/\$\$[\s\S]*?\$\$/g, stashMath)
+        .replace(/\\\[[\s\S]*?\\\]/g, stashMath)
+        .replace(/\\\([\s\S]*?\\\)/g, stashMath)
+        .replace(/\$(?!\s)([^\$\n]+?)(?!\s)\$/g, stashMath);
+    }).join('');
+
+    let html = '';
+    if (window.marked && typeof window.marked.parse === 'function') {
+      html = window.marked.parse(protectedText, { breaks: true, gfm: true });
+    } else {
+      html = esc(protectedText).replace(/\n/g, '<br>');
+    }
+
+    // Wrap tables for responsive horizontal scrolling
+    html = html.replace(/<table/g, '<div class="tutor-table-wrap"><table').replace(/<\/table>/g, '</table></div>');
+
+    // Sanitize HTML with DOMPurify before DOM insertion
+    if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+      html = window.DOMPurify.sanitize(html, {
+        FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
+        FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus']
+      });
+    }
+
+    // Restore protected LaTeX tokens (escaped safely for text nodes)
+    html = html.replace(/@@MATH_TOKEN_(\d+)@@/g, (_, idx) => esc(mathTokens[Number(idx)] || ''));
+    return html;
+  }
+
+  function renderMathInContainer(container) {
+    if (!container || typeof window.renderMathInElement !== 'function') return;
+    try {
+      window.renderMathInElement(container, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '$', right: '$', display: false }
+        ],
+        throwOnError: false,
+        strict: false,
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      });
+    } catch (err) {
+      console.warn('KaTeX renderMathInElement warning:', err);
+    }
   }
 
   function refreshIcons() {
@@ -2867,6 +2946,7 @@
     `;
 
     const msgBox = el.querySelector('#tutor-messages');
+    renderMathInContainer(msgBox);
     msgBox.scrollTop = msgBox.scrollHeight;
 
     el.querySelector('#tutor-form').addEventListener('submit', async e => {
