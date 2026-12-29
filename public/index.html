@@ -3063,7 +3063,16 @@
       });
       if (!ok) return;
       const bank = QUESTION_BANK.filter(q => q.exam === (code === 'RRB_GRAD' ? 'RRB' : cfg.exam));
-      const qs = bank.length ? bank : QUESTION_BANK.slice(0, 5);
+      if (!state.mockQuestionHistory) state.mockQuestionHistory = {};
+      const seenIds = new Set(state.mockQuestionHistory[code] || []);
+      const unseen = bank.filter(q => !seenIds.has(q.id));
+      const pool = unseen.length ? unseen : bank;
+      // Balanced difficulty selection (Easy 25%, Moderate 50%, Tough 25%) without duplicates
+      const easy = pool.filter(q => q.diff === 'Easy');
+      const mod = pool.filter(q => q.diff === 'Moderate' || !q.diff);
+      const tough = pool.filter(q => q.diff === 'Tough');
+      const qs = [...easy, ...mod, ...tough].slice(0, 20);
+      state.mockQuestionHistory[code] = [...new Set([...seenIds, ...qs.map(q => q.id)])];
       const now = Date.now();
       state.activeMockAttempt = {
         attemptId: `mock_${now}`,
