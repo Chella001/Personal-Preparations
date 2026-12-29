@@ -72,16 +72,21 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { prompt, systemInstruction, model } = req.body || {};
+    const { prompt, systemInstruction, model, useGrounding } = req.body || {};
     if (!prompt) return res.status(400).json({ error: 'Missing prompt' });
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const effectiveModel = !model || model === 'gemini-2.5-flash' ? 'gemini-3.5-flash-lite' : model;
+    const config = {};
+    if (systemInstruction) config.systemInstruction = systemInstruction;
+    if (useGrounding) config.tools = [{ googleSearch: {} }];
+
     const response = await ai.models.generateContent({
       model: effectiveModel,
       contents: prompt,
-      config: systemInstruction ? { systemInstruction } : undefined
+      config: Object.keys(config).length ? config : undefined
     });
-    return res.status(200).json({ text: response.text, syncedAt: new Date().toISOString() });
+    const groundingMetadata = response?.candidates?.[0]?.groundingMetadata || null;
+    return res.status(200).json({ text: response.text, groundingMetadata, syncedAt: new Date().toISOString() });
   } catch (err) {
     return res.status(502).json({ error: err.message || 'Gemini API request failed' });
   }

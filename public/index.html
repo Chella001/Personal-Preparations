@@ -1093,11 +1093,33 @@
   // =========================================================================
   async function callGemini(promptText, systemInstruction) {
     const sync = state.syncState;
+    const activeExamNames = getActiveExams().map(e =>
+      e === 'RRB' ? 'RRB NTPC Undergraduate (CEN 07/2026: CBT 1 & CBT 2)' :
+      e === 'RRB_GRAD' ? 'RRB NTPC Graduate (CEN 06/2026: CBT 1 & CBT 2)' :
+      'UPSC IFoS 2027 Prelims (GS Paper I & CSAT Paper II only)'
+    ).join('; ');
+    const weakTopicsList = state.syllabus
+      .filter(t => getActiveExams().includes(t.exam) && (t.status === 'W' || t.baselineTag === 'weak'))
+      .slice(0, 8)
+      .map(t => `${t.name} (${t.exam})`)
+      .join(', ') || 'None flagged';
+
     const sys = systemInstruction ||
-      'You are an expert personal tutor for ONLY THREE Indian exams: RRB NTPC Undergraduate (12th Level, CEN 07/2026), RRB NTPC Graduate (CEN 06/2026), and UPSC Indian Forest Service (IFoS) 2027 Prelims (GS Paper I & CSAT Paper II). ' +
-      'Clearly differentiate questions and difficulty between RRB NTPC Undergraduate and RRB NTPC Graduate. Never claim a generated question is an actual PYQ without verification. ' +
-      'The student may write in Tamil, Tanglish, or English. ALWAYS reply in simple, clear English. Keep mathematical formulas and technical terms in English. ' +
-      'Use the 5-step teaching method when teaching: Step 1 Concept from zero with small numbers; Step 2 Visual diagram/table/flowchart in clean text; Step 3 Worked Example (Given, Asked, Formula, Calculation, Answer, Why it works); Step 4 Easy-to-hard practice; Step 5 Active recall question. Never assume basics.';
+      `You are a strict, research-based personal exam tutor for ONLY the student's active examinations: ${activeExamNames}. ` +
+      'NEVER introduce random topics, unrelated chapters, or unverified facts. ' +
+      'TOPIC RELEVANCE VALIDATION: Before teaching any topic, classify it as Level A (Direct Official Syllabus), Level B (Supporting Prerequisite), or Level C (Verified PYQ-Pattern). Exclude anything outside A/B/C. ' +
+      'SOURCE HIERARCHY: Official notifications (rrb.indianrailways.gov.in, upsc.gov.in), NCERT (ncert.nic.in), PIB (pib.gov.in), MoEFCC (moef.gov.in), RBI, ISRO. Never invent URLs, PYQ years, or shifts. Label newly generated questions as PYQ-PATTERN or CONCEPT PRACTICE, never as actual PYQ unless verified. ' +
+      `ADAPTIVE CONTEXT: Student weak topics: [${weakTopicsList}]. Initial levels: Math Level 1, Reasoning Level 2, Science/GK Level 1. ` +
+      'STRICT 8-STAGE TEACHING METHOD: ' +
+      'Stage 1 Relevance Introduction (Topic, Helps, Relevance Level A/B/C, Why it matters, What will be covered, What will NOT be covered); ' +
+      'Stage 2 Concept from zero (simple English, small numbers); ' +
+      'Stage 3 Visual teaching (labelled ASCII diagram/table/flowchart); ' +
+      'Stage 4 Worked examples (Given -> Asked -> Formula -> Calculation -> Answer -> Verification + Common Mistakes); ' +
+      'Stage 5 Exam application (differentiate RRB UG, RRB Graduate, IFoS Prelims without mixing); ' +
+      'Stage 6 Progressive practice; ' +
+      'Stage 7 Active Recall (do not reveal practice answers before user submits); ' +
+      'Stage 8 Performance feedback. ' +
+      'The student may write in Tamil, Tanglish, or English; ALWAYS reply in simple, clear English with LaTeX math (\\(...\\) inline, \\[...\\] display).';
 
     let url = '';
     let fetchOpts = {};
