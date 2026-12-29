@@ -1278,7 +1278,30 @@
     refreshIcons();
   }
 
+  let isHandlingPopState = false;
+  window.addEventListener('popstate', e => {
+    const st = e.state;
+    isHandlingPopState = true;
+    try {
+      if (st && st.shell === 'app' && currentUser) {
+        navigate(st.view || 'dashboard');
+      } else if (st && st.shell === 'public') {
+        showPublicShell(st.route || 'auth');
+      } else if (currentUser) {
+        authTab = 'login';
+        showPublicShell('auth');
+      } else {
+        showPublicShell('landing');
+      }
+    } finally {
+      isHandlingPopState = false;
+    }
+  });
+
   function navigate(viewId) {
+    if (!isHandlingPopState) {
+      try { history.pushState({ shell: 'app', view: viewId }, '', `#${viewId}`); } catch (_) {}
+    }
     if (!currentUser) {
       showPublicShell('landing');
       showToast('Please sign in to access your personal study dashboard.', 'warn');
@@ -3224,6 +3247,9 @@
   // 24. PART 21 — PUBLIC LANDING, EXAM SELECTION (BEFORE LOGIN) & AUTH FLOW
   // =========================================================================
   function showPublicShell(route) {
+    if (!isHandlingPopState) {
+      try { history.pushState({ shell: 'public', route }, '', `#${route}`); } catch (_) {}
+    }
     publicRoute = route || 'landing';
     document.getElementById('app-shell').classList.add('hidden');
     const pub = document.getElementById('public-shell');
