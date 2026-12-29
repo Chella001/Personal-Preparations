@@ -17,7 +17,10 @@
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js"></script>
   <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background-color: #f8fafc; color: #0f172a; -webkit-font-smoothing: antialiased; }
+    button, a, input, select, textarea { transition: all 0.15s ease; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+    .rounded-2xl { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02); }
     .prose-tutor { line-height: 1.65; word-break: break-word; overflow-wrap: anywhere; }
     .prose-tutor h1 { font-size: 1.15rem; font-weight: 800; margin: 0.75rem 0 0.4rem; color: #0f172a; }
     .prose-tutor h2 { font-size: 1.02rem; font-weight: 700; margin: 0.7rem 0 0.35rem; color: #1e293b; }
