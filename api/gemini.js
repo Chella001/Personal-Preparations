@@ -1,9 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
-import admin from 'firebase-admin';
+import { getApps, initializeApp, cert } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 
 // Initialize Firebase Admin SDK once when server-side credentials are configured
 function getFirebaseAdminAuth() {
-  if (!admin.apps.length) {
+  const existingApps = getApps();
+  if (!existingApps.length) {
     const projectId = process.env.FIREBASE_ADMIN_PROJECT_ID;
     const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
     const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY
@@ -11,8 +13,8 @@ function getFirebaseAdminAuth() {
       : undefined;
 
     if (projectId && clientEmail && privateKey) {
-      admin.initializeApp({
-        credential: admin.credential.cert({
+      initializeApp({
+        credential: cert({
           projectId,
           clientEmail,
           privateKey
@@ -22,7 +24,7 @@ function getFirebaseAdminAuth() {
       return null;
     }
   }
-  return admin.auth();
+  return getAuth();
 }
 
 // Simple per-user rate limiter (30 requests / 60 seconds)
