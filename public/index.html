@@ -917,7 +917,7 @@
         existing.pausedAt = null;
         existing.sessionStatus = 'active';
       }
-      studySessionSeconds = getActiveSessionElapsedSeconds(existing);
+      studySessionSeconds = getActiveSessionRemainingSeconds(existing);
       ensureActiveTimerTick();
       saveState();
       return existing;
