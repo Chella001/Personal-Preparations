@@ -938,14 +938,58 @@
       if (disp) disp.textContent = formatted;
       const tutorDisp = document.getElementById('tutor-session-timer');
       if (tutorDisp) tutorDisp.textContent = formatted;
+      if (remaining <= 300 && remaining > 60 && !cur.warned5m) {
+        cur.warned5m = true;
+        saveState();
+        showToast('5 minutes remaining for this topic.', 'info');
+      }
+      if (remaining <= 60 && remaining > 0 && !cur.warned1m) {
+        cur.warned1m = true;
+        saveState();
+        showToast('Only 1 minute remaining. Please complete your current topic.', 'warn');
+      }
       if (remaining <= 0 && !cur.completedRecorded) {
         cur.completedRecorded = true;
+        showToast('Your allocated study time for this topic has ended.', 'success');
         endActiveStudySession();
       }
     }, 1000);
   }
 
-  function startOrReuseStudySession(topic) {
+  function getOrCreateDailyTopicPlan() {
+    const log = getOrCreateTodayLog();
+    if (Array.isArray(log.topicPlan) && log.topicPlan.length) return log.topicPlan;
+    const active = getActiveExams();
+    const candidates = state.syllabus.filter(t => active.includes(t.exam) && t.status !== '✓');
+    const allocations = [30, 25, 20];
+    const picked = [];
+    const seenIds = new Set();
+    const first = pickNextPriorityTopic();
+    if (first && active.includes(first.exam)) {
+      picked.push(first);
+      seenIds.add(first.id);
+    }
+    for (const c of candidates) {
+      if (picked.length >= 3) break;
+      if (!seenIds.has(c.id)) {
+        picked.push(c);
+        seenIds.add(c.id);
+      }
+    }
+    log.topicPlan = picked.map((t, idx) => ({
+      topicId: t.id,
+      topicName: t.name,
+      exam: t.exam,
+      subject: t.subject,
+      allocatedMinutes: allocations[idx] || 20,
+      status: 'Not Started',
+      completedAt: null
+    }));
+    saveState();
+    return log.topicPlan;
+  }
+
+  function startOrReuseStudySession(topic, overrideMinutes = null) {
     const existing = state.activeStudySession;
     if (existing && existing.topicId === topic.id && existing.sessionStatus !== 'ended') {
       if (existing.sessionStatus === 'paused') {
@@ -958,8 +1002,10 @@
       saveState();
       return existing;
     }
-    const isWeekend = [0, 6].includes(new Date().getDay());
-    const plannedMins = Number(isWeekend ? state.config.weekendMinutes : state.config.weekdayMinutes) || 60;
+    const plan = getOrCreateDailyTopicPlan();
+    const planItem = plan.find(p => p.topicId === topic.id);
+    if (planItem && planItem.status === 'Not Started') planItem.status = 'In Progress';
+    const plannedMins = Number(overrideMinutes || planItem?.allocatedMinutes || 30);
     const now = Date.now();
     const sess = {
       sessionId: `sess_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -975,6 +1021,8 @@
       endedAt: null,
       sessionStatus: 'active',
       plannedDurationSeconds: plannedMins * 60,
+      warned5m: false,
+      warned1m: false,
       completedRecorded: false
     };
     state.activeStudySession = sess;
@@ -1029,6 +1077,13 @@
     const log = getOrCreateTodayLog();
     log.actualMinutes += loggedMins;
     if (!log.topicsPlanned.includes(sess.topicName)) log.topicsPlanned.push(sess.topicName);
+    if (Array.isArray(log.topicPlan)) {
+      const pItem = log.topicPlan.find(p => p.topicId === sess.topicId);
+      if (pItem) {
+        pItem.status = 'Completed';
+        pItem.completedAt = new Date(sess.endedAt).toISOString();
+      }
+    }
     const t = state.syllabus.find(x => x.id === sess.topicId);
     if (t && t.status === 'N') t.status = '~';
 
