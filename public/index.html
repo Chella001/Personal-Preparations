@@ -1624,8 +1624,17 @@
     });
     const scopeEl = document.getElementById('sidebar-exam-scope');
     if (scopeEl) {
-      const names = getActiveExams().map(e => e === 'RRB' ? 'RRB NTPC UG' : 'UPSC IFoS 2027');
+      const names = getActiveExams().map(e =>
+        e === 'RRB' ? 'RRB NTPC UG' : e === 'RRB_GRAD' ? 'RRB NTPC Graduate' : 'UPSC IFoS 2027'
+      );
       scopeEl.textContent = names.join(' & ');
+    }
+    const subEl = document.getElementById('page-subtitle');
+    if (subEl) {
+      const fullNames = getActiveExams().map(e =>
+        e === 'RRB' ? 'RRB NTPC UG (CEN 07/2026)' : e === 'RRB_GRAD' ? 'RRB NTPC Graduate (CEN 06/2026)' : 'UPSC IFoS 2027 Prelims'
+      );
+      subEl.textContent = `Active Focus (${fullNames.length}): ${fullNames.join(' · ')}`;
     }
     const uName = document.getElementById('sidebar-user-name');
     const uEmail = document.getElementById('sidebar-user-email');
