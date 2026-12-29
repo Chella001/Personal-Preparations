@@ -1631,7 +1631,9 @@
     const uEmail = document.getElementById('sidebar-user-email');
     if (uName && currentUser) uName.textContent = currentUser.name || 'Student';
     if (uEmail && currentUser) uEmail.textContent = currentUser.email || '';
-    nav.innerHTML = visibleItems.map(item => {
+    nav.innerHTML = visibleItems.map((item, idx) => {
+      const cleanLabel = item.label.replace(/^\d+\.\s*/, '');
+      const numberedLabel = `${idx + 1}. ${cleanLabel}`;
       const isAct = currentView === item.id;
       const actCls = isAct ? (item.accent === 'ifos' ? 'active-ifos' : 'active') : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900';
       return `<button type="button" data-nav="${item.id}" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${actCls}">
