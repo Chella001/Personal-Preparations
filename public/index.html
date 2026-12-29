@@ -1511,6 +1511,30 @@
     return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-bold ${map[level] || map.Foundation}">${esc(level)}</span>`;
   }
 
+  function showConfirmModal({ title = 'Confirm Action', message = 'Are you sure?', confirmText = 'Confirm', cancelText = 'Cancel', danger = false } = {}) {
+    return new Promise(resolve => {
+      const overlay = document.createElement('div');
+      overlay.className = 'fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4';
+      overlay.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-sm w-full p-5 space-y-4">
+          <div class="space-y-1.5">
+            <h3 class="text-sm font-extrabold text-slate-900">${esc(title)}</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">${esc(message)}</p>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" data-modal-cancel class="px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold">${esc(cancelText)}</button>
+            <button type="button" data-modal-ok class="px-3.5 py-2 rounded-xl ${danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-bold">${esc(confirmText)}</button>
+          </div>
+        </div>
+      `;
+      const close = val => { overlay.remove(); resolve(val); };
+      overlay.querySelector('[data-modal-cancel]').addEventListener('click', () => close(false));
+      overlay.querySelector('[data-modal-ok]').addEventListener('click', () => close(true));
+      overlay.addEventListener('click', e => { if (e.target === overlay) close(false); });
+      document.body.appendChild(overlay);
+    });
+  }
+
   function formatTutorText(text) {
     const raw = String(text || '');
     // Protect LaTeX blocks outside fenced/inline code so Marked does not mangle _ or *
@@ -3463,8 +3487,14 @@
     });
 
     el.querySelector('#set-export-btn').addEventListener('click', exportBackupJson);
-    el.querySelector('#set-reset-today-btn').addEventListener('click', () => {
-      if (!confirm("Reset today's study log, active timer, and topics learned today?")) return;
+    el.querySelector('#set-reset-today-btn').addEventListener('click', async () => {
+      const ok = await showConfirmModal({
+        title: "Reset Today's Progress",
+        message: "Reset today's study log, active timer, and topics learned today? Your older history will be preserved.",
+        confirmText: 'Reset Today',
+        danger: true
+      });
+      if (!ok) return;
       const t = todayStr();
       state.dailyLogs = state.dailyLogs.filter(l => l.date !== t);
       state.activeStudySession = null;
@@ -3867,7 +3897,11 @@
         if (legacyRaw && !localStorage.getItem(`migrated_uid_${uid}`)) {
           try {
             const legacyParsed = JSON.parse(legacyRaw);
-            if (legacyParsed && legacyParsed.syllabus && confirm('Existing local study data found. Would you like to import it into your Cloud Firestore account? (Your local backup will be kept.)')) {
+            if (legacyParsed && legacyParsed.syllabus && await showConfirmModal({
+              title: 'Import Local Study Data',
+              message: 'Existing local study data was found. Would you like to import it into your Cloud Firestore account? Your local backup will be kept.',
+              confirmText: 'Import Data'
+            })) {
               await ft.migrateLocalStateToFirestore(uid, legacyParsed);
               state = legacyParsed;
               localStorage.setItem(`migrated_uid_${uid}`, 'true');
