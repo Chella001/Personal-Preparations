@@ -1638,7 +1638,7 @@
       const actCls = isAct ? (item.accent === 'ifos' ? 'active-ifos' : 'active') : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900';
       return `<button type="button" data-nav="${item.id}" class="nav-item w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors ${actCls}">
         <i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i>
-        <span class="truncate">${esc(item.label)}</span>
+        <span class="truncate">${esc(numberedLabel)}</span>
       </button>`;
     }).join('');
     nav.querySelectorAll('[data-nav]').forEach(btn => {
