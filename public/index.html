@@ -799,6 +799,42 @@
   const SUPABASE_CFG_KEY = 'my_exam_tracker_supabase_cfg';
   const LOCAL_USERS_KEY = 'my_exam_tracker_local_users_v1';
   const ACTIVE_SESSION_KEY = 'my_exam_tracker_active_session_v1';
+  const LAST_ACTIVITY_KEY = 'my_exam_tracker_last_activity_v1';
+  const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
+  let inactivityInterval = null;
+  let lastActivityWrite = 0;
+
+  function recordUserActivity() {
+    const now = Date.now();
+    if (now - lastActivityWrite < 5000) return;
+    lastActivityWrite = now;
+    try { localStorage.setItem(LAST_ACTIVITY_KEY, String(now)); } catch (_) {}
+  }
+
+  function isSessionInactiveExpired() {
+    try {
+      const raw = localStorage.getItem(LAST_ACTIVITY_KEY);
+      if (!raw) return false;
+      return (Date.now() - Number(raw)) > INACTIVITY_LIMIT_MS;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function startInactivityMonitor() {
+    if (inactivityInterval) { clearInterval(inactivityInterval); inactivityInterval = null; }
+    recordUserActivity();
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach(ev => window.addEventListener(ev, recordUserActivity, { passive: true }));
+    inactivityInterval = setInterval(() => {
+      if (currentUser && isSessionInactiveExpired()) {
+        clearInterval(inactivityInterval);
+        inactivityInterval = null;
+        showToast('Signed out after 30 minutes of inactivity.', 'info');
+        logoutUser();
+      }
+    }, 30000);
+  }
 
   let currentUser = null; // { id, name, email, createdAt, authMode: 'supabase' | 'local_preview' }
   let supabaseClient = null;
@@ -3579,6 +3615,8 @@
   }
 
   async function logoutUser() {
+    if (inactivityInterval) { clearInterval(inactivityInterval); inactivityInterval = null; }
+    try { localStorage.removeItem(LAST_ACTIVITY_KEY); } catch (_) {}
     if (currentUser?.authMode === 'firebase' && window.FirebaseTracker?.logoutFirebase) {
       try { await window.FirebaseTracker.logoutFirebase(); } catch (_) {}
     }
@@ -3798,6 +3836,7 @@
       try { localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(currentUser)); } catch (_) {}
       clearPendingExams();
       saveState('Authenticated & synced with Cloud Firestore');
+      startInactivityMonitor();
       document.getElementById('public-shell').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('hidden');
       if (state.activeStudySession && state.activeStudySession.sessionStatus !== 'ended') {
@@ -4047,7 +4086,15 @@
           if (handledInitial) return;
           handledInitial = true;
           if (fbUser) {
-            await enterFirebaseAuthenticatedApp(fbUser, false);
+            if (isSessionInactiveExpired()) {
+              await window.FirebaseTracker.logoutFirebase().catch(() => {});
+              try { localStorage.removeItem(LAST_ACTIVITY_KEY); localStorage.removeItem(ACTIVE_SESSION_KEY); } catch (_) {}
+              showToast('Session expired after 30 minutes of inactivity. Please sign in again.', 'info');
+              authTab = 'login';
+              showPublicShell('auth');
+            } else {
+              await enterFirebaseAuthenticatedApp(fbUser, false);
+            }
           } else {
             showPublicShell(getPendingExams().length ? 'select-exams' : 'landing');
           }
