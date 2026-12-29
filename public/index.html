@@ -3062,7 +3062,7 @@
         confirmText: 'Start Mock Test'
       });
       if (!ok) return;
-      const bank = QUESTION_BANK.filter(q => q.exam === (code === 'RRB_GRAD' ? 'RRB' : cfg.exam));
+      const bank = STARTER_QUESTIONS.filter(q => q.exam === (code === 'RRB_GRAD' ? 'RRB' : cfg.exam));
       if (!state.mockQuestionHistory) state.mockQuestionHistory = {};
       const seenIds = new Set(state.mockQuestionHistory[code] || []);
       const unseen = bank.filter(q => !seenIds.has(q.id));
