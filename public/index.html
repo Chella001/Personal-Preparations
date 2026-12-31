@@ -906,13 +906,21 @@
   let activeTimer = null;
   let studySessionSeconds = 0;
 
+  function getActiveSessionElapsedSeconds(sess) {
+    if (!sess) return 0;
+    const planned = Number.isFinite(Number(sess.plannedDurationSeconds)) ? Math.max(0, Number(sess.plannedDurationSeconds)) : 0;
+    const rem = getActiveSessionRemainingSeconds(sess);
+    return Math.max(0, planned - rem);
+  }
+
   function getActiveSessionRemainingSeconds(sess) {
     if (!sess) return 0;
     if (sess.sessionStatus === 'paused') {
-      return Math.max(0, Number(sess.remainingOnPauseSeconds ?? sess.plannedDurationSeconds ?? 0));
+      const remPause = Number(sess.remainingOnPauseSeconds ?? sess.plannedDurationSeconds ?? 0);
+      return Number.isFinite(remPause) ? Math.max(0, remPause) : 0;
     }
-    if (sess.sessionStatus === 'active' && sess.endsAt) {
-      return Math.max(0, Math.floor((sess.endsAt - Date.now()) / 1000));
+    if (sess.sessionStatus === 'active' && Number.isFinite(Number(sess.endsAt))) {
+      return Math.max(0, Math.floor((Number(sess.endsAt) - Date.now()) / 1000));
     }
     return 0;
   }
@@ -1048,21 +1056,29 @@
   function pauseActiveStudySession() {
     const sess = state.activeStudySession;
     if (!sess || sess.sessionStatus !== 'active') return;
+    const rem = getActiveSessionRemainingSeconds(sess);
+    sess.remainingOnPauseSeconds = rem;
     sess.accumulatedDurationSeconds = getActiveSessionElapsedSeconds(sess);
     sess.pausedAt = Date.now();
     sess.lastResumedAt = null;
     sess.sessionStatus = 'paused';
     if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
-    studySessionSeconds = sess.accumulatedDurationSeconds;
+    studySessionSeconds = rem;
     saveState(`Paused study session: ${sess.topicName}`);
   }
 
   function resumeActiveStudySession() {
     const sess = state.activeStudySession;
     if (!sess || sess.sessionStatus !== 'paused') return;
-    sess.lastResumedAt = Date.now();
+    const rem = Number.isFinite(Number(sess.remainingOnPauseSeconds))
+      ? Math.max(0, Number(sess.remainingOnPauseSeconds))
+      : getActiveSessionRemainingSeconds(sess);
+    const now = Date.now();
+    sess.endsAt = now + rem * 1000;
+    sess.lastResumedAt = now;
     sess.pausedAt = null;
     sess.sessionStatus = 'active';
+    studySessionSeconds = rem;
     ensureActiveTimerTick();
     saveState(`Resumed study session: ${sess.topicName}`);
   }
@@ -2319,7 +2335,7 @@
               <div class="text-[11px] text-slate-500 mt-1">${isTimed ? `Configured Slot: ${state.config.weekdayMinutes}m · Hard Stop ${state.config.hardStopTime}` : 'Free Mode: Teach until checklist completes'}</div>
             </div>
             <div class="flex gap-2">
-              <button type="button" id="timer-toggle-btn" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">${activeTimer ? 'Pause Timer' : 'Start Timer'}</button>
+              <button type="button" id="timer-toggle-btn" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">${activeSess?.sessionStatus === 'active' ? 'Pause Timer' : activeSess?.sessionStatus === 'paused' ? 'Resume Timer' : 'Start Timer'}</button>
               <button type="button" id="timer-save-btn" class="px-3 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold">Log Session</button>
             </div>
           </div>
@@ -4458,39 +4474,54 @@
     if (ok) logoutUser();
   });
 
-  // Initial Bootstrap: Restore Authenticated Session OR Open Public Landing / Preserved Selection
+  // Initial Bootstrap: Render usable UI immediately, then reconcile Firebase Auth session
   (async function bootstrapApp() {
-    if (!window.FirebaseTracker) {
-      await new Promise(resolve => {
-        window.addEventListener('firebase-tracker-ready', resolve, { once: true });
-        setTimeout(resolve, 1500);
-      });
-    }
-    if (window.FirebaseTracker) {
-      const fb = await window.FirebaseTracker.initFirebase();
-      firebaseReady = Boolean(fb?.configured);
-      if (firebaseReady) {
-        let handledInitial = false;
-        window.FirebaseTracker.subscribeAuthState(async fbUser => {
-          if (handledInitial) return;
-          handledInitial = true;
-          if (fbUser) {
-            if (isSessionInactiveExpired()) {
-              await window.FirebaseTracker.logoutFirebase().catch(() => {});
-              try { localStorage.removeItem(LAST_ACTIVITY_KEY); localStorage.removeItem(ACTIVE_SESSION_KEY); } catch (_) {}
-              showToast('Session expired after 30 minutes of inactivity. Please sign in again.', 'info');
-              authTab = 'login';
-              showPublicShell('auth');
-            } else {
-              await enterFirebaseAuthenticatedApp(fbUser, false);
-            }
-          } else {
-            showPublicShell(getPendingExams().length ? 'select-exams' : 'landing');
-          }
+    const initialHash = (window.location.hash || '').replace(/^#/, '');
+    const initialPublicRoute = initialHash === 'auth'
+      ? 'auth'
+      : initialHash === 'select-exams'
+      ? 'select-exams'
+      : (getPendingExams().length ? 'select-exams' : 'landing');
+    showPublicShell(initialPublicRoute);
+
+    try {
+      if (!window.FirebaseTracker) {
+        await new Promise(resolve => {
+          window.addEventListener('firebase-tracker-ready', resolve, { once: true });
+          setTimeout(resolve, 1500);
         });
-        return;
       }
+      if (window.FirebaseTracker) {
+        const fb = await window.FirebaseTracker.initFirebase();
+        firebaseReady = Boolean(fb?.configured);
+        if (firebaseReady) {
+          let handledInitial = false;
+          window.FirebaseTracker.subscribeAuthState(async fbUser => {
+            if (handledInitial) return;
+            handledInitial = true;
+            if (fbUser) {
+              if (isSessionInactiveExpired()) {
+                await window.FirebaseTracker.logoutFirebase().catch(() => {});
+                try { localStorage.removeItem(LAST_ACTIVITY_KEY); localStorage.removeItem(ACTIVE_SESSION_KEY); } catch (_) {}
+                showToast('Session expired after 30 minutes of inactivity. Please sign in again.', 'info');
+                authTab = 'login';
+                showPublicShell('auth');
+              } else {
+                await enterFirebaseAuthenticatedApp(fbUser, false);
+              }
+            } else if (publicRoute === 'auth') {
+              showPublicShell('auth');
+            } else if (publicRoute !== 'select-exams') {
+              showPublicShell(getPendingExams().length ? 'select-exams' : 'landing');
+            }
+          });
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('Bootstrap Firebase init fallback:', err);
     }
+
     try {
       const savedSess = localStorage.getItem(ACTIVE_SESSION_KEY);
       if (savedSess) {
@@ -4498,7 +4529,6 @@
         if (u && u.id) { enterAuthenticatedApp(u, false); return; }
       }
     } catch (_) {}
-    showPublicShell(getPendingExams().length ? 'select-exams' : 'landing');
   })();
 })();
 </script>
