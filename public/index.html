@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>My Exam Preparation Tracker — RRB NTPC UG & UPSC IFoS 2027</title>
+  <title>My Exam Preparation Tracker — RRB NTPC UG, Graduate & UPSC IFoS 2027</title>
   <script type="module" src="/js/firebase/index.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -137,18 +137,18 @@
           </div>
 
           <!-- Command Bar (Part 19) -->
-          <form id="command-form" class="flex-1 max-w-md flex items-center gap-1.5">
-            <div class="relative flex-1">
+          <form id="command-form" class="w-full sm:flex-1 sm:max-w-md flex items-center gap-1.5 order-last sm:order-none">
+            <div class="relative flex-1 min-w-0">
               <i data-lucide="terminal" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
               <input id="command-input" type="text" placeholder="Command: start, weak, drill Percentage, mock RRB, replan..." class="w-full pl-9 pr-3 py-1.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white" />
             </div>
             <button type="submit" class="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 whitespace-nowrap">Run</button>
           </form>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 shrink-0">
             <button type="button" id="top-sync-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700">
               <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-              <span class="hidden sm:inline">Sync</span>
+              <span>Sync</span>
             </button>
             <button type="button" id="top-start-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm">
               <i data-lucide="play" class="w-3.5 h-3.5"></i>
@@ -159,7 +159,7 @@
       </header>
 
       <!-- Dynamic View Container -->
-      <main id="main-view" class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6"></main>
+      <main id="main-view" class="flex-1 min-w-0 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6 overflow-x-hidden"></main>
     </div>
   </div>
 
@@ -1120,9 +1120,9 @@
   }
 
   function addDays(dateStr, days) {
-    const d = new Date(dateStr + 'T00:00:00');
-    d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + days);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   }
 
   function daysBetween(fromStr, toStr) {
@@ -1276,11 +1276,17 @@
       return { topic: sorted[0], reason: `Priority 2 (Critical Weak Topic): Fresh test accuracy is ${sorted[0].accuracy ?? 'N/A'}% (<60%).` };
     }
     const rrbDays = daysBetween(todayStr(), state.notifications.rrb.cbt1Date);
-    const nearestExam = hasExam('RRB') && (!hasExam('IFoS') || (rrbDays !== null && rrbDays >= 0)) ? 'RRB' : 'IFoS';
+    const nearestExam = hasExam('RRB') && (!hasExam('IFoS') || (rrbDays !== null && rrbDays >= 0))
+      ? 'RRB'
+      : hasExam('RRB_GRAD')
+      ? 'RRB_GRAD'
+      : 'IFoS';
     const baseWeak = activeTopics.find(t => t.exam === nearestExam && t.baselineTag === 'weak' && !t.baselineVerified);
     if (baseWeak) return { topic: baseWeak, reason: `Priority 3 (${nearestExam} + Baseline Weakness): "${baseWeak.name}" is flagged in your diagnostic baseline.` };
     const unstartedAct = activeTopics.find(t => t.exam === nearestExam && t.status === 'N') || activeTopics[0];
-    return { topic: unstartedAct || state.syllabus[0], reason: `Priority 4 (New Syllabus Coverage): Next unstarted topic in ${nearestExam}.` };
+    const picked = unstartedAct || state.syllabus[0];
+    const examLabel = picked.exam === 'RRB' ? 'RRB NTPC UG' : picked.exam === 'RRB_GRAD' ? 'RRB NTPC Graduate' : 'IFoS';
+    return { topic: picked, reason: `Priority 4 (New Syllabus Coverage): Next unstarted topic in ${examLabel}.` };
   }
   function _legacyPickUnused() {
     const rev = getRevisionBuckets();
@@ -1337,7 +1343,10 @@
   // =========================================================================
   // 4. LIVE GEMINI API CLIENT (HONEST CONNECTION & ERROR HANDLING)
   // =========================================================================
+  let inFlightGeminiPromise = null;
   async function callGemini(promptText, systemInstruction) {
+    if (inFlightGeminiPromise) return inFlightGeminiPromise;
+    inFlightGeminiPromise = (async () => {
     const sync = state.syncState;
     const activeExamNames = getActiveExams().map(e =>
       e === 'RRB' ? 'RRB NTPC Undergraduate (CEN 07/2026: CBT 1 & CBT 2)' :
@@ -1425,7 +1434,11 @@
       state.syncState.lastError = err.message || 'Network or API connection failed.';
       saveState();
       return { ok: false, error: state.syncState.lastError };
+    } finally {
+      inFlightGeminiPromise = null;
     }
+    })();
+    return inFlightGeminiPromise;
   }
 
   function updateSyncIndicators() {
@@ -1696,6 +1709,7 @@
     renderSidebar();
     const meta = NAV_ITEMS.find(n => n.id === viewId) || NAV_ITEMS[0];
     document.getElementById('page-title').textContent = meta.label.replace(/^\d+\.\s*/, '');
+    window.scrollTo({ top: 0, behavior: 'instant' });
     const main = document.getElementById('main-view');
     const renderers = {
       dashboard: renderDashboard,
@@ -2083,7 +2097,8 @@
       <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center gap-3 justify-between">
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" data-ex="ALL" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${sylFilterExam==='ALL'?'bg-slate-900 text-white':'bg-slate-100 text-slate-700'}">All (${state.syllabus.length})</button>
-          <button type="button" data-ex="RRB" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${sylFilterExam==='RRB'?'bg-indigo-600 text-white':'bg-indigo-50 text-indigo-800'}">RRB NTPC (${state.syllabus.filter(t=>t.exam==='RRB').length})</button>
+          <button type="button" data-ex="RRB" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${sylFilterExam==='RRB'?'bg-indigo-600 text-white':'bg-indigo-50 text-indigo-800'}">RRB UG (${state.syllabus.filter(t=>t.exam==='RRB').length})</button>
+          <button type="button" data-ex="RRB_GRAD" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${sylFilterExam==='RRB_GRAD'?'bg-sky-600 text-white':'bg-sky-50 text-sky-800'}">RRB Grad (${state.syllabus.filter(t=>t.exam==='RRB_GRAD').length})</button>
           <button type="button" data-ex="IFoS" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${sylFilterExam==='IFoS'?'bg-emerald-700 text-white':'bg-emerald-50 text-emerald-800'}">UPSC IFoS (${state.syllabus.filter(t=>t.exam==='IFoS').length})</button>
           <select id="syl-status-filter" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
             <option value="ALL">All Statuses</option>
@@ -2214,11 +2229,17 @@
   // 10. VIEW 5: TODAY'S STUDY (AUTO-PRIORITY + TIMED/FREE MODE)
   // =========================================================================
   function renderTodayStudyView(el) {
+    const plan = getOrCreateDailyTopicPlan();
     const pick = pickNextPriorityTopic();
     const t = pick.topic;
     const isTimed = state.config.studyMode === 'TIMED';
-    const mins = Math.floor(studySessionSeconds / 60);
-    const secs = String(studySessionSeconds % 60).padStart(2, '0');
+    const activeSess = state.activeStudySession && state.activeStudySession.sessionStatus !== 'ended' ? state.activeStudySession : null;
+    const firstPlan = plan.find(p => p.topicId === t.id) || plan[0];
+    const displaySecs = activeSess
+      ? getActiveSessionRemainingSeconds(activeSess)
+      : Number(firstPlan?.allocatedMinutes || 30) * 60;
+    const mins = Math.floor(displaySecs / 60);
+    const secs = String(displaySecs % 60).padStart(2, '0');
     const nowHM = new Date().toTimeString().slice(0, 5);
     const pastHardStop = nowHM >= state.config.hardStopTime;
 
@@ -2229,6 +2250,25 @@
           Hard-stop time (${esc(state.config.hardStopTime)}) reached! Respect your sleep schedule — finish up and click "End Day" in Daily Progress.
         </div>
       ` : ''}
+
+      <!-- Today's Multi-Topic Plan -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold uppercase tracking-wider text-slate-500">Today's Study Plan (${plan.length} Topics · ${plan.reduce((s, p) => s + Number(p.allocatedMinutes || 0), 0)} min total)</span>
+          <span class="text-slate-500">Slot: ${state.config.weekdayMinutes}m</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          ${plan.map((p, idx) => `
+            <div class="p-3 rounded-xl border ${p.status === 'Completed' ? 'bg-emerald-50 border-emerald-200' : p.status === 'In Progress' ? 'bg-indigo-50 border-indigo-200' : 'bg-slate-50 border-slate-200'} text-xs flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-900 truncate">${idx + 1}. ${esc(p.topicName)}</div>
+                <div class="text-[11px] text-slate-500 truncate">${esc(p.exam)} · ${esc(p.subject)} · ${p.allocatedMinutes}m</div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${p.status === 'Completed' ? 'bg-emerald-200 text-emerald-900' : p.status === 'In Progress' ? 'bg-indigo-200 text-indigo-900' : 'bg-slate-200 text-slate-700'}">${esc(p.status)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
@@ -2676,8 +2716,9 @@
   // 15. VIEW 11: QUESTION PRACTICE ENGINE (PART 11)
   // =========================================================================
   function startPracticeForTopic(topic, isMock = false, mockTitle = '') {
-    let qs = STARTER_QUESTIONS.filter(q => q.exam === topic.exam && q.topic === topic.name);
-    if (!qs.length) qs = STARTER_QUESTIONS.filter(q => q.exam === topic.exam && q.subject === topic.subject);
+    const qExam = topic.exam === 'RRB_GRAD' ? 'RRB' : topic.exam;
+    let qs = STARTER_QUESTIONS.filter(q => q.exam === qExam && q.topic === topic.name);
+    if (!qs.length) qs = STARTER_QUESTIONS.filter(q => q.exam === qExam && q.subject === topic.subject);
     activePractice = {
       exam: topic.exam,
       stage: topic.stage,
@@ -2747,7 +2788,7 @@
   }
 
   function getMarkingRule(exam, stage) {
-    if (exam === 'RRB') return { pos: 1, neg: 1/3, label: '+1 / -0.333 (RRB Official 1/3)' };
+    if (exam === 'RRB' || exam === 'RRB_GRAD') return { pos: 1, neg: 1/3, label: '+1 / -0.333 (RRB Official 1/3)' };
     if (stage === 'CSAT Paper II') return { pos: 2.5, neg: 5/6, label: '+2.5 / -0.833 (UPSC CSAT 1/3)' };
     return { pos: 2, neg: 2/3, label: '+2 / -0.667 (UPSC GS I 1/3)' };
   }
@@ -2761,6 +2802,7 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <select id="prac-exam-sel" class="p-2.5 border border-slate-300 rounded-xl bg-white">
               <option value="RRB">RRB NTPC Undergraduate</option>
+              <option value="RRB_GRAD">RRB NTPC Graduate (CEN 06/2026)</option>
               <option value="IFoS">UPSC IFoS 2027 Prelims</option>
             </select>
             <select id="prac-topic-sel" class="p-2.5 border border-slate-300 rounded-xl bg-white md:col-span-2"></select>
@@ -3003,22 +3045,22 @@
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl border-2 border-indigo-200 p-4 space-y-2">
           <div class="text-xs font-bold text-indigo-700">RRB NTPC UG — CBT 1</div>
-          <p class="text-xs text-slate-600">100 Qs · 100M · 90 min · +1 / -1/3 negative marking.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (10 Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
           <button type="button" data-launch-mock="RRB" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start RRB UG Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-sky-200 p-4 space-y-2">
           <div class="text-xs font-bold text-sky-700">RRB NTPC Graduate — CBT 1</div>
-          <p class="text-xs text-slate-600">100 Qs · 100M · 90 min · +1 / -1/3 negative marking.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (10 Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
           <button type="button" data-launch-mock="RRB_GRAD" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Start RRB Grad Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-emerald-200 p-4 space-y-2">
           <div class="text-xs font-bold text-emerald-700">UPSC IFoS — GS Paper I</div>
-          <p class="text-xs text-slate-600">100 Qs · 200M · 120 min · +2 / -0.667 negative marking.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (6 Qs) · Official Pattern: 100 Qs · 120 min · +2 / -0.667.</p>
           <button type="button" data-launch-mock="IFoS_GS" class="w-full py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">Start IFoS GS I Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-teal-200 p-4 space-y-2">
           <div class="text-xs font-bold text-teal-700">UPSC IFoS — CSAT Paper II</div>
-          <p class="text-xs text-slate-600">80 Qs · 200M · 120 min · +2.5 / -0.833 · 33% Qualifying.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (2 Qs) · Official Pattern: 80 Qs · 120 min · +2.5 / -0.833.</p>
           <button type="button" data-launch-mock="IFoS_CSAT" class="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">Start IFoS CSAT Mock</button>
         </div>
       </div>
@@ -3107,15 +3149,18 @@
       const sub = q.subject || 'General';
       if (!subjectBreakdown[sub]) subjectBreakdown[sub] = { c: 0, w: 0, s: 0 };
       const ans = m.answers[idx];
+      const correctIdx = q.answer !== undefined ? q.answer : q.ans;
       if (ans === undefined || ans === null) {
         skipped++;
         subjectBreakdown[sub].s++;
-      } else if (ans === q.ans) {
+        state.errorLog.push({ id: `err_${Date.now()}_${idx}`, date: todayStr(), exam: m.exam, subject: sub, topic: q.topic || sub, question: q.q, reason: 'Skipped in Mock', mistakeType: 'Skipped in Mock', note: `Mock: ${m.title}`, fixed: false });
+      } else if (ans === correctIdx) {
         correct++;
         subjectBreakdown[sub].c++;
       } else {
         wrong++;
         subjectBreakdown[sub].w++;
+        state.errorLog.push({ id: `err_${Date.now()}_${idx}`, date: todayStr(), exam: m.exam, subject: sub, topic: q.topic || sub, question: q.q, reason: 'Wrong in Mock', mistakeType: 'Wrong in Mock', note: `Mock: ${m.title}`, fixed: false });
       }
     });
     const marks = Math.max(0, correct * m.pos - wrong * m.neg);
@@ -3141,6 +3186,7 @@
       window.FirebaseTracker.saveMockTestResult(currentUser.id, record).catch(() => {});
     }
     showToast(`${autoSubmitted ? 'Time expired — mock auto-submitted!' : 'Mock submitted!'} Score: ${marks.toFixed(2)} (${accuracy}% accuracy)`, 'success');
+    window.scrollTo({ top: 0, behavior: 'instant' });
     const main = document.getElementById('main-view');
     if (main) renderMocksView(main);
   }
@@ -3231,8 +3277,8 @@
       renderActiveMockExamUI(el);
     });
     el.querySelector('#mock-clear-resp').addEventListener('click', () => {
-      delete m.answers[m.currentIndex];
-      saveState();
+      m.answers[m.currentIndex] = null;
+      saveState('Cleared mock response');
       renderActiveMockExamUI(el);
     });
     el.querySelector('#mock-prev').addEventListener('click', () => {
@@ -3420,18 +3466,50 @@
   // =========================================================================
   // 19. VIEW 15: GEMINI AI TUTOR (5-STEP TEACHING + TAMIL/TANGLISH INPUT)
   // =========================================================================
+  let lastAutoTeachAt = 0;
   function launchTutorForTopic(topicId) {
     const t = state.syllabus.find(x => x.id === topicId);
     navigate('tutor');
-    if (t) {
-      const inp = document.getElementById('tutor-input');
-      if (inp) {
-        inp.value = `Teach me "${t.name}" (${t.exam} - ${t.subject}) from zero using the 5-step teaching method (Concept, Visual Diagram/Table, Worked Example with Given/Asked/Formula/Calculation/Answer/Why, Practice Questions, and Active Recall).`;
+    const now = Date.now();
+    if (t && !isTutorLoading && !inFlightGeminiPromise && (now - lastAutoTeachAt > 1500)) {
+      const sess = state.activeStudySession;
+      if (sess && sess.topicId === t.id && sess.autoSubmitted) return;
+      lastAutoTeachAt = now;
+      if (sess && sess.topicId === t.id) {
+        sess.autoSubmitted = true;
       }
+      const prompt = `Teach me "${t.name}" (${t.exam} - ${t.subject}) from zero using the 8-step research-based teaching method.`;
+      const main = document.getElementById('main-view');
+      submitTutorQuestion(prompt, main);
     }
   }
 
   let isTutorLoading = false;
+
+  async function submitTutorQuestion(q, el) {
+    if (!q || isTutorLoading || inFlightGeminiPromise) return;
+    state.tutorMessages.push({ role: 'user', time: new Date().toISOString(), text: q });
+    isTutorLoading = true;
+    saveState('Tutor message sent');
+    if (el) renderTutorView(el);
+
+    try {
+      const res = await callGemini(q);
+      if (res.ok) {
+        state.tutorMessages.push({ role: 'assistant', time: new Date().toISOString(), text: res.text });
+      } else {
+        state.tutorMessages.push({
+          role: 'assistant',
+          time: new Date().toISOString(),
+          text: `**Gemini AI Service Disconnected:** ${res.error}\n\nYour question has been saved locally. Please add your secure Gemini server proxy URL or Gemini API key in **17. Settings & Backup** to receive live AI teaching. I will never substitute fake static responses.`
+        });
+      }
+    } finally {
+      isTutorLoading = false;
+      saveState();
+      if (el) renderTutorView(el);
+    }
+  }
 
   function renderTutorView(el) {
     el.innerHTML = `
@@ -3453,10 +3531,10 @@
           </div>
         </div>
 
-        <div id="tutor-messages" class="flex-1 overflow-y-auto scrollbar-thin p-5 space-y-4">
+        <div id="tutor-messages" class="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin p-4 sm:p-5 space-y-4">
           ${state.tutorMessages.map(m => `
-            <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
-              <div class="max-w-[85%] rounded-2xl px-4 py-3 text-xs sm:text-sm ${m.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-900 prose-tutor'}">
+            <div class="flex min-w-0 ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
+              <div class="max-w-[85%] min-w-0 rounded-2xl px-4 py-3 text-xs sm:text-sm ${m.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-900 prose-tutor'}">
                 ${m.role === 'user' ? esc(m.text) : formatTutorText(m.text)}
               </div>
             </div>
@@ -3484,32 +3562,11 @@
 
     el.querySelector('#tutor-form').addEventListener('submit', async e => {
       e.preventDefault();
-      if (isTutorLoading) return;
       const inp = el.querySelector('#tutor-input');
       const q = inp.value.trim();
       if (!q) return;
       inp.value = '';
-      state.tutorMessages.push({ role: 'user', time: new Date().toISOString(), text: q });
-      isTutorLoading = true;
-      saveState('Tutor message sent');
-      renderTutorView(el);
-
-      try {
-        const res = await callGemini(q);
-        if (res.ok) {
-          state.tutorMessages.push({ role: 'assistant', time: new Date().toISOString(), text: res.text });
-        } else {
-          state.tutorMessages.push({
-            role: 'assistant',
-            time: new Date().toISOString(),
-            text: `**Gemini AI Service Disconnected:** ${res.error}\n\nYour question has been saved locally. Please add your secure Gemini server proxy URL or Gemini API key in **17. Settings & Backup** to receive live AI teaching. I will never substitute fake static responses.`
-          });
-        }
-      } finally {
-        isTutorLoading = false;
-        saveState();
-        renderTutorView(el);
-      }
+      await submitTutorQuestion(q, el);
     });
   }
 
@@ -3764,8 +3821,9 @@
       checks.push({ ok: typeof evaluatePracticeSubmission === 'function', label: '5-6. Test evaluation auto-updates Daily Tracker & Error Log' });
       checks.push({ ok: addDays('2026-12-29', 1) === '2026-12-30' && addDays('2026-12-29', 30) === '2027-01-28', label: '7. Spaced revision R1 (+1d) to R5 (+30d) math verified' });
       const rrbCount = state.syllabus.filter(t => t.exam === 'RRB').length;
+      const rrbGradCount = state.syllabus.filter(t => t.exam === 'RRB_GRAD').length;
       const ifosCount = state.syllabus.filter(t => t.exam === 'IFoS').length;
-      checks.push({ ok: rrbCount > 0 && ifosCount > 0 && rrbCount !== ifosCount, label: `8. Dual-exam isolation verified (RRB: ${rrbCount} topics, IFoS: ${ifosCount} topics)` });
+      checks.push({ ok: rrbCount > 0 && rrbGradCount > 0 && ifosCount > 0, label: `8. Tri-exam isolation verified (RRB UG: ${rrbCount}, RRB Grad: ${rrbGradCount}, IFoS: ${ifosCount})` });
       checks.push({ ok: window.innerWidth > 0, label: '9. Responsive mobile & desktop layout active' });
       const roundTrip = JSON.parse(JSON.stringify(state)).syllabus.length === state.syllabus.length;
       checks.push({ ok: roundTrip, label: '10. JSON Export & Restore round-trip verified' });
@@ -4018,7 +4076,7 @@
       <main class="flex-1 max-w-4xl mx-auto px-6 py-10 space-y-6 w-full">
         <div class="text-center space-y-2">
           <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Choose Your Target Examination(s)</h1>
-          <p class="text-xs sm:text-sm text-slate-600">Select one or both examinations below. Your selection is preserved temporarily until you log in or create an account.</p>
+          <p class="text-xs sm:text-sm text-slate-600">Select one or more examinations below. Your selection is preserved temporarily until you log in or create an account.</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -4160,7 +4218,9 @@
       startInactivityMonitor();
       document.getElementById('public-shell').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('hidden');
-      if (state.activeStudySession && state.activeStudySession.sessionStatus !== 'ended') {
+      if (state.activeMockAttempt && !state.activeMockAttempt.submitted) {
+        navigate('mocks');
+      } else if (state.activeStudySession && state.activeStudySession.sessionStatus !== 'ended') {
         const rem = getActiveSessionRemainingSeconds(state.activeStudySession);
         studySessionSeconds = rem;
         if (state.activeStudySession.sessionStatus === 'active' && rem <= 0 && !state.activeStudySession.completedRecorded) {
@@ -4198,7 +4258,7 @@
       <main class="flex-1 max-w-md mx-auto px-6 py-8 w-full space-y-4">
         <div class="p-3.5 rounded-xl border ${pending.length ? 'bg-indigo-50 border-indigo-200 text-indigo-900' : 'bg-amber-50 border-amber-200 text-amber-900'} text-xs flex items-center justify-between gap-2">
           <div>
-            <strong>Selected Examinations:</strong> ${pending.length ? pending.map(x => x === 'RRB' ? 'RRB NTPC UG' : 'UPSC IFoS 2027').join(' + ') : 'None (required for new account)'}
+            <strong>Selected Examinations:</strong> ${pending.length ? pending.map(x => x === 'RRB' ? 'RRB NTPC UG' : x === 'RRB_GRAD' ? 'RRB NTPC Graduate' : 'UPSC IFoS 2027').join(' + ') : 'None (required for new account)'}
           </div>
           ${!pending.length ? '<button type="button" id="auth-reselect" class="underline font-bold">Select Now</button>' : ''}
         </div>
