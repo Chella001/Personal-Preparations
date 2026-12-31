@@ -4012,6 +4012,10 @@
       try { await window.FirebaseTracker.logoutFirebase(); } catch (_) {}
     }
     currentUser = null;
+    state = createDefaultState();
+    studySessionSeconds = 0;
+    if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+    if (mockTimerInterval) { clearInterval(mockTimerInterval); mockTimerInterval = null; }
     try { localStorage.removeItem(ACTIVE_SESSION_KEY); } catch (_) {}
     showToast('Signed out securely. Private dashboard locked.', 'info');
     showPublicShell('landing');
@@ -4178,35 +4182,43 @@
     const uid = fbUser.uid;
     const fullName = fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Aspirant');
 
-    try {
-      if (typeof fbUser.getIdToken === 'function') {
-        await fbUser.getIdToken(Boolean(isNewUser)).catch(() => {});
-      }
-      let authSyncResult = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
+    async function runWithAuthRetry(opFn) {
+      const delays = [350, 700, 1200];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
         try {
-          authSyncResult = await ft.upsertUserProfileOnAuth({
-            uid,
-            fullName,
-            email: fbUser.email || '',
-            pendingExams: pending,
-            isNewUser
-          });
-          break;
+          return await opFn();
         } catch (err) {
-          if (attempt === 0 && err?.code === 'permission-denied') {
+          if (attempt < delays.length && err?.code === 'permission-denied') {
             if (typeof fbUser.getIdToken === 'function') {
               await fbUser.getIdToken(true).catch(() => {});
             }
-            await new Promise(r => setTimeout(r, 350));
+            await new Promise(r => setTimeout(r, delays[attempt]));
             continue;
           }
           throw err;
         }
       }
-      const { selectedExamIds } = authSyncResult;
+    }
 
-      const cloudSnapshot = await ft.loadAppStateSnapshot(uid);
+    try {
+      const { auth } = window.FirebaseTracker.getFirebaseInstances?.() || {};
+      if (auth && typeof auth.authStateReady === 'function') {
+        await auth.authStateReady().catch(() => {});
+      }
+      if (typeof fbUser.getIdToken === 'function') {
+        await fbUser.getIdToken(Boolean(isNewUser)).catch(() => {});
+      }
+      const { selectedExamIds } = await runWithAuthRetry(() =>
+        ft.upsertUserProfileOnAuth({
+          uid,
+          fullName,
+          email: fbUser.email || '',
+          pendingExams: pending,
+          isNewUser
+        })
+      );
+
+      const cloudSnapshot = await runWithAuthRetry(() => ft.loadAppStateSnapshot(uid));
       if (cloudSnapshot && cloudSnapshot.syllabus) {
         state = cloudSnapshot;
       } else {

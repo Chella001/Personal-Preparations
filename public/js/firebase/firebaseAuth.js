@@ -50,6 +50,10 @@ export async function loginWithEmail(email, password) {
   const { auth } = getFirebaseInstances();
   if (!auth) throw new Error('Firebase Auth is not initialized.');
   const cred = await signInWithEmailAndPassword(auth, email, password);
+  await cred.user.getIdToken(true).catch(() => {});
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady().catch(() => {});
+  }
   return cred.user;
 }
 
