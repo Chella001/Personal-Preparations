@@ -4179,13 +4179,32 @@
     const fullName = fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Aspirant');
 
     try {
-      const { selectedExamIds } = await ft.upsertUserProfileOnAuth({
-        uid,
-        fullName,
-        email: fbUser.email || '',
-        pendingExams: pending,
-        isNewUser
-      });
+      if (typeof fbUser.getIdToken === 'function') {
+        await fbUser.getIdToken(Boolean(isNewUser)).catch(() => {});
+      }
+      let authSyncResult = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          authSyncResult = await ft.upsertUserProfileOnAuth({
+            uid,
+            fullName,
+            email: fbUser.email || '',
+            pendingExams: pending,
+            isNewUser
+          });
+          break;
+        } catch (err) {
+          if (attempt === 0 && err?.code === 'permission-denied') {
+            if (typeof fbUser.getIdToken === 'function') {
+              await fbUser.getIdToken(true).catch(() => {});
+            }
+            await new Promise(r => setTimeout(r, 350));
+            continue;
+          }
+          throw err;
+        }
+      }
+      const { selectedExamIds } = authSyncResult;
 
       const cloudSnapshot = await ft.loadAppStateSnapshot(uid);
       if (cloudSnapshot && cloudSnapshot.syllabus) {

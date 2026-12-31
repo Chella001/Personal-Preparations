@@ -39,6 +39,10 @@ export async function registerWithEmail(fullName, email, password) {
   if (fullName) {
     await updateProfile(cred.user, { displayName: fullName }).catch(() => {});
   }
+  await cred.user.getIdToken(true).catch(() => {});
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady().catch(() => {});
+  }
   return cred.user;
 }
 
