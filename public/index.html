@@ -1395,8 +1395,8 @@
     let url = '';
     let fetchOpts = {};
 
-    if (sync.mode === 'proxy' && sync.proxyUrl.trim()) {
-      url = sync.proxyUrl.trim();
+    if (sync.mode === 'proxy') {
+      url = sync.proxyUrl.trim() || '/api/gemini';
       const headers = { 'Content-Type': 'application/json' };
       if (window.FirebaseTracker?.getCurrentIdToken) {
         try {
@@ -3052,31 +3052,41 @@
   // =========================================================================
   // 16. VIEW 12: MOCK EXAMINATION TRACKER (PART 14)
   // =========================================================================
+  function getMockBankForCode(code) {
+    if (code === 'IFoS_GS') return STARTER_QUESTIONS.filter(q => q.exam === 'IFoS' && q.stage === 'GS Paper I');
+    if (code === 'IFoS_CSAT') return STARTER_QUESTIONS.filter(q => q.exam === 'IFoS' && q.stage === 'CSAT Paper II');
+    return STARTER_QUESTIONS.filter(q => q.exam === 'RRB');
+  }
+
   function renderMocksView(el) {
     if (state.activeMockAttempt && !state.activeMockAttempt.submitted) {
       renderActiveMockExamUI(el);
       return;
     }
+    const rrbUgCount = Math.min(20, getMockBankForCode('RRB').length);
+    const rrbGradCount = Math.min(20, getMockBankForCode('RRB_GRAD').length);
+    const ifosGsCount = Math.min(20, getMockBankForCode('IFoS_GS').length);
+    const ifosCsatCount = Math.min(20, getMockBankForCode('IFoS_CSAT').length);
     el.innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl border-2 border-indigo-200 p-4 space-y-2">
           <div class="text-xs font-bold text-indigo-700">RRB NTPC UG — CBT 1</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (10 Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (${rrbUgCount} Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
           <button type="button" data-launch-mock="RRB" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start RRB UG Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-sky-200 p-4 space-y-2">
           <div class="text-xs font-bold text-sky-700">RRB NTPC Graduate — CBT 1</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (10 Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (${rrbGradCount} Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
           <button type="button" data-launch-mock="RRB_GRAD" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Start RRB Grad Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-emerald-200 p-4 space-y-2">
           <div class="text-xs font-bold text-emerald-700">UPSC IFoS — GS Paper I</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (6 Qs) · Official Pattern: 100 Qs · 120 min · +2 / -0.667.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (${ifosGsCount} Qs) · Official Pattern: 100 Qs · 120 min · +2 / -0.667.</p>
           <button type="button" data-launch-mock="IFoS_GS" class="w-full py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">Start IFoS GS I Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-teal-200 p-4 space-y-2">
           <div class="text-xs font-bold text-teal-700">UPSC IFoS — CSAT Paper II</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (2 Qs) · Official Pattern: 80 Qs · 120 min · +2.5 / -0.833.</p>
+          <p class="text-xs text-slate-600">Starter Practice Mock (${ifosCsatCount} Qs) · Official Pattern: 80 Qs · 120 min · +2.5 / -0.833.</p>
           <button type="button" data-launch-mock="IFoS_CSAT" class="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">Start IFoS CSAT Mock</button>
         </div>
       </div>
@@ -3120,16 +3130,21 @@
         confirmText: 'Start Mock Test'
       });
       if (!ok) return;
-      const bank = STARTER_QUESTIONS.filter(q => q.exam === (code === 'RRB_GRAD' ? 'RRB' : cfg.exam));
+      const bank = getMockBankForCode(code);
       if (!state.mockQuestionHistory) state.mockQuestionHistory = {};
       const seenIds = new Set(state.mockQuestionHistory[code] || []);
       const unseen = bank.filter(q => !seenIds.has(q.id));
-      const pool = unseen.length ? unseen : bank;
-      // Balanced difficulty selection (Easy 25%, Moderate 50%, Tough 25%) without duplicates
-      const easy = pool.filter(q => q.diff === 'Easy');
-      const mod = pool.filter(q => q.diff === 'Moderate' || !q.diff);
-      const tough = pool.filter(q => q.diff === 'Tough');
-      const qs = [...easy, ...mod, ...tough].slice(0, 20);
+      const older = bank.filter(q => seenIds.has(q.id));
+      const targetCount = Math.min(20, bank.length);
+      const qs = [];
+      const usedIds = new Set();
+      for (const q of [...unseen, ...older]) {
+        if (qs.length >= targetCount) break;
+        if (!usedIds.has(q.id)) {
+          qs.push(q);
+          usedIds.add(q.id);
+        }
+      }
       state.mockQuestionHistory[code] = [...new Set([...seenIds, ...qs.map(q => q.id)])];
       const now = Date.now();
       state.activeMockAttempt = {
@@ -3895,7 +3910,7 @@
     else if (low === 'monthly report') { openReportModal('monthly'); }
     else if (low === 'export') { exportBackupJson(); }
     else if (low === 'sync') {
-      const hasConfig = (state.syncState.mode === 'proxy' && state.syncState.proxyUrl.trim()) ||
+      const hasConfig = (state.syncState.mode === 'proxy') ||
                         (state.syncState.mode === 'direct' && state.syncState.apiKey.trim());
       if (!hasConfig) {
         openModal('Connect Gemini AI to Sync', `
