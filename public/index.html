@@ -2867,7 +2867,12 @@
             : '';
           const examFull = t.exam === 'RRB' ? 'RRB NTPC Undergraduate (CEN 07/2026)' : t.exam === 'RRB_GRAD' ? 'RRB NTPC Graduate (CEN 06/2026)' : 'UPSC IFoS 2027 Prelims';
           const prompt = `Generate 10 original multiple-choice questions for Indian exam "${examFull}" (${t.stage}), Subject: "${t.subject}", Topic: "${t.name}". Check facts against official sources (rrb.indianrailways.gov.in, upsc.gov.in, ncert.nic.in, pib.gov.in), do NOT copy questions verbatim from websites, and NEVER claim they are previous-year questions.${avoidHint} Return ONLY a valid JSON array of objects with keys: "q", "options" (array of 4 distinct strings), "answer" (integer 0-3), "explanation" (clear step-by-step), "category" (Easy/Moderate/Tough).`;
-          const res = await callGemini(prompt, 'You are an exam question generator. Return ONLY raw JSON array without markdown fences.', { useGrounding: true });
+          let res = await callGemini(prompt, 'You are an exam question generator. Return ONLY raw JSON array without markdown fences.', { useGrounding: true });
+          if (!res.ok && /429|RESOURCE_EXHAUSTED|quota/i.test(String(res.error || ''))) {
+            showToast('Web-grounded quota reached — retrying once without web search...', 'info');
+            res = await callGemini(prompt, 'You are an exam question generator. Return ONLY raw JSON array without markdown fences.', { useGrounding: false });
+            if (res.ok) res.groundingMetadata = null;
+          }
           if (!res.ok) {
             throw new Error(res.error || 'Gemini request failed');
           }
