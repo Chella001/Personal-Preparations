@@ -847,7 +847,15 @@
   let inactivityInterval = null;
   let lastActivityWrite = 0;
 
+  let inactivityListenersBound = false;
+
   function recordUserActivity() {
+    if (currentUser && isSessionInactiveExpired()) {
+      if (inactivityInterval) { clearInterval(inactivityInterval); inactivityInterval = null; }
+      showToast('Signed out after 30 minutes of inactivity.', 'info');
+      logoutUser();
+      return;
+    }
     const now = Date.now();
     if (now - lastActivityWrite < 5000) return;
     lastActivityWrite = now;
@@ -866,9 +874,13 @@
 
   function startInactivityMonitor() {
     if (inactivityInterval) { clearInterval(inactivityInterval); inactivityInterval = null; }
-    recordUserActivity();
-    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
-    events.forEach(ev => window.addEventListener(ev, recordUserActivity, { passive: true }));
+    try { localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now())); } catch (_) {}
+    lastActivityWrite = Date.now();
+    if (!inactivityListenersBound) {
+      inactivityListenersBound = true;
+      const events = ['mousedown', 'mousemove', 'wheel', 'keydown', 'scroll', 'touchstart'];
+      events.forEach(ev => window.addEventListener(ev, recordUserActivity, { passive: true, capture: true }));
+    }
     inactivityInterval = setInterval(() => {
       if (currentUser && isSessionInactiveExpired()) {
         clearInterval(inactivityInterval);
@@ -1126,8 +1138,18 @@
   function endActiveStudySession() {
     const sess = state.activeStudySession;
     if (!sess) return;
-    const totalSec = getActiveSessionElapsedSeconds(sess);
-    const loggedMins = Math.max(1, Math.round(totalSec / 60));
+    let totalSec = getActiveSessionElapsedSeconds(sess);
+    try {
+      const lastAct = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+      if (sess.sessionStatus === 'active' && lastAct > 0) {
+        const legStart = Number(sess.lastResumedAt || sess.startedAt || 0);
+        const capEnd = Math.min(Date.now(), sess.endsAt || Date.now(), lastAct);
+        const activeLegSec = legStart > 0 ? Math.max(0, Math.floor((capEnd - legStart) / 1000)) : 0;
+        const baseSec = Number(sess.accumulatedDurationSeconds || 0);
+        totalSec = Math.min(totalSec, baseSec + activeLegSec);
+      }
+    } catch (_) {}
+    const loggedMins = totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : 0;
     if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
     sess.accumulatedDurationSeconds = totalSec;
     sess.endedAt = Date.now();
