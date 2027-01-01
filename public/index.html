@@ -3166,42 +3166,86 @@
   // =========================================================================
   // 16. VIEW 12: MOCK EXAMINATION TRACKER (PART 14)
   // =========================================================================
+  function validateGeneratedQuestions(parsed, recentNormSet, extraNormSet, meta) {
+    const accepted = [];
+    if (!Array.isArray(parsed)) return accepted;
+    for (const item of parsed) {
+      const qText = typeof item?.q === 'string' ? item.q.trim() : '';
+      const opts = Array.isArray(item?.options) ? item.options.map(o => String(o ?? '').trim()) : [];
+      const ans = Number(item?.answer);
+      const exp = typeof item?.explanation === 'string' ? item.explanation.trim() : '';
+      const norm = qText.toLowerCase();
+      if (!qText || opts.length !== 4 || opts.some(o => !o) || new Set(opts).size !== 4) continue;
+      if (!Number.isInteger(ans) || ans < 0 || ans > 3 || !exp) continue;
+      if (recentNormSet.has(norm) || extraNormSet.has(norm)) continue;
+      extraNormSet.add(norm);
+      accepted.push({
+        id: (meta.prefix || 'gem_') + Date.now() + '_' + accepted.length + '_' + Math.random().toString(36).slice(2, 5),
+        exam: meta.exam,
+        stage: meta.stage,
+        subject: typeof item?.subject === 'string' && item.subject.trim() ? item.subject.trim() : meta.subject,
+        topic: typeof item?.topic === 'string' && item.topic.trim() ? item.topic.trim() : meta.topic,
+        category: item.category || meta.category || 'AI-generated practice',
+        sourceLabel: meta.sourceLabel || 'AI-generated, not verified',
+        q: qText,
+        options: opts,
+        answer: ans,
+        explanation: exp
+      });
+    }
+    return accepted;
+  }
+
   function getMockBankForCode(code) {
     if (code === 'IFoS_GS') return STARTER_QUESTIONS.filter(q => q.exam === 'IFoS' && q.stage === 'GS Paper I');
     if (code === 'IFoS_CSAT') return STARTER_QUESTIONS.filter(q => q.exam === 'IFoS' && q.stage === 'CSAT Paper II');
     return STARTER_QUESTIONS.filter(q => q.exam === 'RRB');
   }
 
+  let isMockGenerating = false;
+
   function renderMocksView(el) {
     if (state.activeMockAttempt && !state.activeMockAttempt.submitted) {
       renderActiveMockExamUI(el);
       return;
     }
-    const rrbUgCount = Math.min(20, getMockBankForCode('RRB').length);
-    const rrbGradCount = Math.min(20, getMockBankForCode('RRB_GRAD').length);
-    const ifosGsCount = Math.min(20, getMockBankForCode('IFoS_GS').length);
-    const ifosCsatCount = Math.min(20, getMockBankForCode('IFoS_CSAT').length);
     el.innerHTML = `
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl border-2 border-indigo-200 p-4 space-y-2">
           <div class="text-xs font-bold text-indigo-700">RRB NTPC UG — CBT 1</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (${rrbUgCount} Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
-          <button type="button" data-launch-mock="RRB" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start RRB UG Mock</button>
+          <p class="text-xs text-slate-600">AI-Generated Mock (20 Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
+          <button type="button" data-launch-mock="RRB" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50">Start RRB UG Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-sky-200 p-4 space-y-2">
           <div class="text-xs font-bold text-sky-700">RRB NTPC Graduate — CBT 1</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (${rrbGradCount} Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
-          <button type="button" data-launch-mock="RRB_GRAD" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Start RRB Grad Mock</button>
+          <p class="text-xs text-slate-600">AI-Generated Mock (20 Qs) · Official Pattern: 100 Qs · 90 min · +1 / -1/3.</p>
+          <button type="button" data-launch-mock="RRB_GRAD" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold disabled:opacity-50">Start RRB Grad Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-emerald-200 p-4 space-y-2">
           <div class="text-xs font-bold text-emerald-700">UPSC IFoS — GS Paper I</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (${ifosGsCount} Qs) · Official Pattern: 100 Qs · 120 min · +2 / -0.667.</p>
-          <button type="button" data-launch-mock="IFoS_GS" class="w-full py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">Start IFoS GS I Mock</button>
+          <p class="text-xs text-slate-600">AI-Generated Mock (20 Qs) · Official Pattern: 100 Qs · 120 min · +2 / -0.667.</p>
+          <button type="button" data-launch-mock="IFoS_GS" class="w-full py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50">Start IFoS GS I Mock</button>
         </div>
         <div class="bg-white rounded-2xl border-2 border-teal-200 p-4 space-y-2">
           <div class="text-xs font-bold text-teal-700">UPSC IFoS — CSAT Paper II</div>
-          <p class="text-xs text-slate-600">Starter Practice Mock (${ifosCsatCount} Qs) · Official Pattern: 80 Qs · 120 min · +2.5 / -0.833.</p>
-          <button type="button" data-launch-mock="IFoS_CSAT" class="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">Start IFoS CSAT Mock</button>
+          <p class="text-xs text-slate-600">AI-Generated Mock (20 Qs) · Official Pattern: 80 Qs · 120 min · +2.5 / -0.833.</p>
+          <button type="button" data-launch-mock="IFoS_CSAT" class="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold disabled:opacity-50">Start IFoS CSAT Mock</button>
+        </div>
+      </div>
+
+      <div id="mock-gen-loading" class="hidden rounded-2xl bg-indigo-50 border border-indigo-200 p-4 text-xs font-bold text-indigo-900 flex items-center gap-2">
+        <span class="inline-flex items-center gap-1"><span class="tutor-dot"></span><span class="tutor-dot"></span><span class="tutor-dot"></span></span>
+        <span id="mock-gen-loading-text">Generating 20 fresh mock questions via Gemini AI (timer starts only when ready)...</span>
+      </div>
+
+      <div id="mock-gen-error" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="font-bold">Could not generate 20 fresh Gemini mock questions</div>
+          <div id="mock-gen-error-msg" class="text-rose-700 mt-0.5"></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="mock-gen-retry-btn" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold">Retry Gemini Mock</button>
+          <button type="button" id="mock-gen-offline-btn" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold">Offline backup mock (fixed questions)</button>
         </div>
       </div>
 
@@ -3229,21 +3273,20 @@
       </div>
     `;
 
-    el.querySelectorAll('[data-launch-mock]').forEach(b => b.addEventListener('click', async () => {
-      const code = b.getAttribute('data-launch-mock');
-      const cfgMap = {
-        RRB: { title: 'RRB NTPC UG — CBT 1', durationMin: 90, pos: 1, neg: 1 / 3, exam: 'RRB' },
-        RRB_GRAD: { title: 'RRB NTPC Graduate — CBT 1 (CEN 06/2026)', durationMin: 90, pos: 1, neg: 1 / 3, exam: 'RRB_GRAD' },
-        IFoS_GS: { title: 'UPSC IFoS — GS Paper I', durationMin: 120, pos: 2, neg: 2 / 3, exam: 'IFoS' },
-        IFoS_CSAT: { title: 'UPSC IFoS — CSAT Paper II', durationMin: 120, pos: 2.5, neg: 5 / 6, exam: 'IFoS' }
-      };
+    const cfgMap = {
+      RRB: { title: 'RRB NTPC UG — CBT 1', durationMin: 90, pos: 1, neg: 1 / 3, exam: 'RRB', stage: 'CBT 1', subjects: 'Mathematics, Reasoning, General Awareness' },
+      RRB_GRAD: { title: 'RRB NTPC Graduate — CBT 1 (CEN 06/2026)', durationMin: 90, pos: 1, neg: 1 / 3, exam: 'RRB_GRAD', stage: 'CBT 1', subjects: 'Mathematics, General Intelligence and Reasoning, General Awareness' },
+      IFoS_GS: { title: 'UPSC IFoS — GS Paper I', durationMin: 120, pos: 2, neg: 2 / 3, exam: 'IFoS', stage: 'GS Paper I', subjects: 'Environment, Polity, Geography, History, Economy, Science, Current Affairs' },
+      IFoS_CSAT: { title: 'UPSC IFoS — CSAT Paper II', durationMin: 120, pos: 2.5, neg: 5 / 6, exam: 'IFoS', stage: 'CSAT Paper II', subjects: 'CSAT (Comprehension, Logical Reasoning, Basic Numeracy, Data Interpretation)' }
+    };
+    const loadingBox = el.querySelector('#mock-gen-loading');
+    const errBox = el.querySelector('#mock-gen-error');
+    const errMsg = el.querySelector('#mock-gen-error-msg');
+    const launchBtns = el.querySelectorAll('[data-launch-mock]');
+    let lastFailedCode = null;
+
+    const startOfflineBackupMock = code => {
       const cfg = cfgMap[code] || cfgMap.RRB;
-      const ok = await showConfirmModal({
-        title: `Start ${cfg.title}`,
-        message: `Official Duration: ${cfg.durationMin} minutes · Marking: +${cfg.pos} / -${cfg.neg.toFixed(2)}. Once started, the deadline cannot be paused or reset by refreshing.`,
-        confirmText: 'Start Mock Test'
-      });
-      if (!ok) return;
       const bank = getMockBankForCode(code);
       if (!state.mockQuestionHistory) state.mockQuestionHistory = {};
       const seenIds = new Set(state.mockQuestionHistory[code] || []);
@@ -3266,6 +3309,7 @@
         code,
         exam: cfg.exam,
         title: cfg.title,
+        sourceLabel: 'Offline backup mock (fixed questions)',
         durationMin: cfg.durationMin,
         pos: cfg.pos,
         neg: cfg.neg,
@@ -3277,9 +3321,104 @@
         currentIndex: 0,
         submitted: false
       };
-      saveState(`Started mock: ${cfg.title}`);
+      saveState(`Started offline backup mock: ${cfg.title}`);
       renderMocksView(document.getElementById('main-view') || el);
+    };
+
+    const generateAndStartGeminiMock = async code => {
+      if (isMockGenerating) return;
+      const cfg = cfgMap[code] || cfgMap.RRB;
+      isMockGenerating = true;
+      lastFailedCode = code;
+      launchBtns.forEach(btn => { btn.disabled = true; });
+      errBox.classList.add('hidden');
+      loadingBox.classList.remove('hidden');
+
+      try {
+        if (!state.mockQuestionTextHistory) state.mockQuestionTextHistory = {};
+        const recentTexts = Array.isArray(state.mockQuestionTextHistory[code]) ? state.mockQuestionTextHistory[code] : [];
+        const recentNormSet = new Set(recentTexts.map(x => String(x).trim().toLowerCase()));
+        const batchNormSet = new Set();
+        const collected = [];
+
+        for (let reqIdx = 0; reqIdx < 2 && collected.length < 20; reqIdx++) {
+          const needed = 20 - collected.length;
+          const askCount = reqIdx === 0 ? 20 : Math.min(20, needed + 4);
+          const avoidSample = [...recentTexts.slice(-20), ...collected.map(q => q.q)].slice(-25);
+          const avoidHint = avoidSample.length ? ` Avoid repeating any of these questions: ${JSON.stringify(avoidSample)}.` : '';
+          const prompt = `Generate ${askCount} original multiple-choice questions for "${cfg.title}" (Exam: ${cfg.exam}, Stage: ${cfg.stage}, Subjects: ${cfg.subjects}). Balance Easy, Moderate, and Tough. Never claim they are previous-year questions.${avoidHint} Return ONLY a valid JSON array of objects with keys: "q", "options" (4 distinct strings), "answer" (0-3 integer), "explanation", "subject", "topic", "category".`;
+          const res = await callGemini(prompt, 'You are an exam mock question generator. Return ONLY raw JSON array without markdown fences.', { useGrounding: false });
+          if (!res.ok) throw new Error(res.error || 'Gemini request failed');
+          const clean = res.text.replace(/```json|```/g, '').trim();
+          const parsed = JSON.parse(clean);
+          const valid = validateGeneratedQuestions(parsed, recentNormSet, batchNormSet, {
+            prefix: 'gmock_',
+            exam: cfg.exam,
+            stage: cfg.stage,
+            subject: 'Mixed',
+            topic: cfg.stage,
+            category: 'AI-generated mock',
+            sourceLabel: 'AI-generated, not verified'
+          });
+          collected.push(...valid);
+        }
+
+        if (collected.length < 20) {
+          throw new Error(`Received only ${collected.length} valid non-duplicate questions (20 required).`);
+        }
+
+        const finalQs = collected.slice(0, 20);
+        state.mockQuestionTextHistory[code] = [...recentTexts, ...finalQs.map(q => q.q)].slice(-300);
+        const now = Date.now();
+        state.activeMockAttempt = {
+          attemptId: `mock_${now}`,
+          code,
+          exam: cfg.exam,
+          title: cfg.title,
+          sourceLabel: 'AI-generated, not verified',
+          durationMin: cfg.durationMin,
+          pos: cfg.pos,
+          neg: cfg.neg,
+          startedAt: now,
+          deadlineAt: now + cfg.durationMin * 60 * 1000,
+          questions: finalQs,
+          answers: {},
+          markedForReview: {},
+          currentIndex: 0,
+          submitted: false
+        };
+        saveState(`Started AI mock: ${cfg.title}`);
+        renderMocksView(document.getElementById('main-view') || el);
+      } catch (err) {
+        errMsg.textContent = err?.message || 'Gemini mock generation failed.';
+        errBox.classList.remove('hidden');
+        showToast(errMsg.textContent, 'error');
+      } finally {
+        isMockGenerating = false;
+        loadingBox.classList.add('hidden');
+        launchBtns.forEach(btn => { btn.disabled = false; });
+      }
+    };
+
+    launchBtns.forEach(b => b.addEventListener('click', async () => {
+      if (isMockGenerating) return;
+      const code = b.getAttribute('data-launch-mock');
+      const cfg = cfgMap[code] || cfgMap.RRB;
+      const ok = await showConfirmModal({
+        title: `Start ${cfg.title}`,
+        message: `Official Duration: ${cfg.durationMin} minutes · Marking: +${cfg.pos} / -${cfg.neg.toFixed(2)}. 20 fresh Gemini questions will be generated before the timer starts.`,
+        confirmText: 'Start Mock Test'
+      });
+      if (!ok) return;
+      await generateAndStartGeminiMock(code);
     }));
+
+    el.querySelector('#mock-gen-retry-btn').addEventListener('click', () => {
+      if (lastFailedCode) generateAndStartGeminiMock(lastFailedCode);
+    });
+    el.querySelector('#mock-gen-offline-btn').addEventListener('click', () => {
+      if (lastFailedCode) startOfflineBackupMock(lastFailedCode);
+    });
   }
 
   let mockTimerInterval = null;
@@ -3351,7 +3490,10 @@
     el.innerHTML = `
       <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div class="text-sm font-extrabold text-slate-900">${esc(m.title)}</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="text-sm font-extrabold text-slate-900">${esc(m.title)}</div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${m.sourceLabel && m.sourceLabel.includes('Offline') ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800'}">${esc(m.sourceLabel || 'AI-generated, not verified')}</span>
+          </div>
           <div class="text-xs text-slate-500">Question ${m.currentIndex + 1} of ${m.questions.length} · +${m.pos} / -${m.neg.toFixed(2)}</div>
         </div>
         <div class="flex items-center gap-3">
