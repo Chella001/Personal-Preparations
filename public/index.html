@@ -1360,7 +1360,7 @@
   // 4. LIVE GEMINI API CLIENT (HONEST CONNECTION & ERROR HANDLING)
   // =========================================================================
   let inFlightGeminiPromise = null;
-  async function callGemini(promptText, systemInstruction) {
+  async function callGemini(promptText, systemInstruction, opts = {}) {
     if (inFlightGeminiPromise) return inFlightGeminiPromise;
     inFlightGeminiPromise = (async () => {
     const sync = state.syncState;
@@ -1404,10 +1404,12 @@
           if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
         } catch (_) {}
       }
+      const payload = { prompt: promptText, systemInstruction: sys, model: sync.model || 'gemini-3.5-flash-lite' };
+      if (opts && opts.useGrounding) payload.useGrounding = true;
       fetchOpts = {
         method: 'POST',
         headers,
-        body: JSON.stringify({ prompt: promptText, systemInstruction: sys, model: sync.model || 'gemini-3.5-flash-lite' })
+        body: JSON.stringify(payload)
       };
     } else if (sync.mode === 'direct' && sync.apiKey.trim()) {
       const model = encodeURIComponent(sync.model || 'gemini-3.5-flash-lite');
@@ -1444,7 +1446,7 @@
       state.syncState.lastError = '';
       state.syncState.pendingUpdates = [];
       saveState();
-      return { ok: true, text };
+      return { ok: true, text, groundingMetadata: data?.groundingMetadata || null };
     } catch (err) {
       state.syncState.connected = false;
       state.syncState.lastError = err.message || 'Network or API connection failed.';
@@ -2825,7 +2827,11 @@
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" id="prac-launch-btn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Start Practice Drill</button>
-            <button type="button" id="prac-gen-gemini-btn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4"></i> Generate Fresh Questions via Gemini AI</button>
+            <button type="button" id="prac-gen-gemini-btn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"><i data-lucide="sparkles" class="w-4 h-4"></i> Generate Fresh Questions via Gemini AI</button>
+          </div>
+          <div id="prac-gen-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-2">
+            <span id="prac-gen-error-msg"></span>
+            <button type="button" id="prac-gen-retry-btn" class="px-3 py-1 rounded-lg bg-rose-700 text-white font-bold shrink-0">Retry</button>
           </div>
         </div>
       `;
@@ -2841,34 +2847,91 @@
         const t = state.syllabus.find(x => x.id === topSel.value);
         if (t) startPracticeForTopic(t);
       });
-      el.querySelector('#prac-gen-gemini-btn').addEventListener('click', async () => {
+      const genBtn = el.querySelector('#prac-gen-gemini-btn');
+      const errBox = el.querySelector('#prac-gen-error');
+      const errMsg = el.querySelector('#prac-gen-error-msg');
+      const runFreshGeminiGeneration = async () => {
         const t = state.syllabus.find(x => x.id === topSel.value);
-        if (!t) return;
-        showToast('Requesting fresh MCQs from Gemini AI...', 'info');
-        const prompt = `Generate 4 fresh multiple-choice questions for Indian exam "${t.exam}" (${t.stage}), Subject: "${t.subject}", Topic: "${t.name}". Return ONLY a valid JSON array of objects with keys: "q", "options" (array of 4 strings), "answer" (0-3 integer), "explanation" (clear step-by-step), "category" (Easy/Moderate/Difficult MCQ). Do not invent past exam years.`;
-        const res = await callGemini(prompt, 'You are an exam question generator. Return ONLY raw JSON array without markdown fences.');
-        if (!res.ok) {
-          showToast(`Gemini unavailable: ${res.error}`, 'error');
-          return;
-        }
+        if (!t || genBtn.disabled) return;
+        errBox.classList.add('hidden');
+        genBtn.disabled = true;
+        const origHtml = genBtn.innerHTML;
+        genBtn.textContent = 'Generating 10 MCQs...';
+        showToast('Requesting 10 grounded MCQs from Gemini AI...', 'info');
         try {
+          if (!state.practiceQuestionHistory) state.practiceQuestionHistory = {};
+          const recentList = Array.isArray(state.practiceQuestionHistory[t.id]) ? state.practiceQuestionHistory[t.id] : [];
+          const recentNormSet = new Set(recentList.map(x => String(x).trim().toLowerCase()));
+          const avoidHint = recentList.length
+            ? ` Avoid repeating any of these previously asked questions: ${JSON.stringify(recentList.slice(-20))}.`
+            : '';
+          const examFull = t.exam === 'RRB' ? 'RRB NTPC Undergraduate (CEN 07/2026)' : t.exam === 'RRB_GRAD' ? 'RRB NTPC Graduate (CEN 06/2026)' : 'UPSC IFoS 2027 Prelims';
+          const prompt = `Generate 10 original multiple-choice questions for Indian exam "${examFull}" (${t.stage}), Subject: "${t.subject}", Topic: "${t.name}". Check facts against official sources (rrb.indianrailways.gov.in, upsc.gov.in, ncert.nic.in, pib.gov.in), do NOT copy questions verbatim from websites, and NEVER claim they are previous-year questions.${avoidHint} Return ONLY a valid JSON array of objects with keys: "q", "options" (array of 4 distinct strings), "answer" (integer 0-3), "explanation" (clear step-by-step), "category" (Easy/Moderate/Tough).`;
+          const res = await callGemini(prompt, 'You are an exam question generator. Return ONLY raw JSON array without markdown fences.', { useGrounding: true });
+          if (!res.ok) {
+            throw new Error(res.error || 'Gemini request failed');
+          }
           const clean = res.text.replace(/```json|```/g, '').trim();
           const parsed = JSON.parse(clean);
-          if (!Array.isArray(parsed) || !parsed.length) throw new Error('Invalid question JSON');
+          if (!Array.isArray(parsed) || !parsed.length) throw new Error('Invalid question JSON array');
+
+          const batchNormSet = new Set();
+          const accepted = [];
+          for (const item of parsed) {
+            const qText = typeof item?.q === 'string' ? item.q.trim() : '';
+            const opts = Array.isArray(item?.options) ? item.options.map(o => String(o ?? '').trim()) : [];
+            const ans = Number(item?.answer);
+            const exp = typeof item?.explanation === 'string' ? item.explanation.trim() : '';
+            const norm = qText.toLowerCase();
+            if (!qText || opts.length !== 4 || opts.some(o => !o) || new Set(opts).size !== 4) continue;
+            if (!Number.isInteger(ans) || ans < 0 || ans > 3 || !exp) continue;
+            if (recentNormSet.has(norm) || batchNormSet.has(norm)) continue;
+            batchNormSet.add(norm);
+            accepted.push({
+              id: 'gem_' + Date.now() + '_' + accepted.length,
+              exam: t.exam, stage: t.stage, subject: t.subject, topic: t.name,
+              category: item.category || 'AI-generated practice', sourceLabel: 'AI-generated practice',
+              q: qText, options: opts, answer: ans, explanation: exp
+            });
+          }
+          if (!accepted.length) {
+            throw new Error('All generated questions were invalid or exact duplicates. Please retry.');
+          }
+          const updatedHist = [...recentList, ...accepted.map(a => a.q)].slice(-100);
+          state.practiceQuestionHistory[t.id] = updatedHist;
+
+          const chunks = res.groundingMetadata?.groundingChunks || [];
+          const sources = [];
+          const seenUrls = new Set();
+          for (const ch of chunks) {
+            const uri = ch?.web?.uri || '';
+            if (/^https?:\/\//i.test(uri) && !seenUrls.has(uri)) {
+              seenUrls.add(uri);
+              sources.push({ title: ch?.web?.title || uri, uri });
+            }
+          }
+
           activePractice = {
             exam: t.exam, stage: t.stage, topicId: t.id, topicName: t.name, subject: t.subject,
-            questions: parsed.map((item, i) => ({
-              id: 'gem_' + Date.now() + '_' + i, exam: t.exam, stage: t.stage, subject: t.subject, topic: t.name,
-              category: item.category || 'AI-generated practice', sourceLabel: 'AI-generated practice',
-              q: item.q, options: item.options, answer: Number(item.answer), explanation: item.explanation
-            })),
+            questions: accepted, groundingSources: sources,
             answers: {}, mistakeTags: {}, startedAt: Date.now(), submitted: false, isMock: false, mockTitle: ''
           };
+          saveState(`Generated ${accepted.length} fresh MCQs for ${t.name}`);
+          showToast(`Accepted ${accepted.length} of ${parsed.length} generated questions.`, 'success');
           renderPracticeView(el);
         } catch (err) {
-          showToast('Could not parse Gemini JSON response. Try again.', 'error');
+          const msg = err?.message || 'Could not generate questions. Please retry.';
+          errMsg.textContent = msg;
+          errBox.classList.remove('hidden');
+          showToast(msg, 'error');
+        } finally {
+          genBtn.disabled = false;
+          genBtn.innerHTML = origHtml;
+          refreshIcons();
         }
-      });
+      };
+      genBtn.addEventListener('click', runFreshGeminiGeneration);
+      el.querySelector('#prac-gen-retry-btn').addEventListener('click', runFreshGeminiGeneration);
       return;
     }
 
@@ -2880,6 +2943,12 @@
         <div>
           <span class="text-xs font-bold uppercase text-indigo-600">${esc(p.exam)} · ${esc(p.stage)} · ${esc(rule.label)}</span>
           <h2 class="text-lg font-extrabold text-slate-900">${esc(p.isMock ? p.mockTitle : p.topicName)}</h2>
+          ${Array.isArray(p.groundingSources) ? (p.groundingSources.length ? `
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+              <span class="font-bold text-emerald-700">Sources:</span>
+              ${p.groundingSources.map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener noreferrer" class="underline text-indigo-600 hover:text-indigo-800">${esc(s.title)}</a>`).join(' · ')}
+            </div>
+          ` : `<div class="mt-1 inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">Not web-checked</div>`) : ''}
         </div>
         <div class="flex gap-2">
           ${!p.submitted ? `<button type="button" id="prac-submit-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Submit &amp; Evaluate</button>` : ''}
